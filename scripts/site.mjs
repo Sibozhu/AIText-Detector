@@ -50,9 +50,9 @@ ${body}
 </main>
 <footer class="bottom">
   <div class="wrap">
-    <p class="pull">检测结果只是阅读参考。<span class="hl">请不要把它当作指控任何人的依据。</span></p>
+    <p class="pull">检测结果只是阅读参考，请不要把它当作指控任何人的依据。</p>
     <p class="links">${ext(GH, "源码")}${ext(`${GH}/releases`, "版本记录")}${ext(`${GH}/issues`, "问题反馈")}${ext(`${GH}/blob/main/LICENSE`, "MIT 许可证")}</p>
-    <p class="fine">这个网站不加载任何第三方资源，也不统计访问。</p>
+    <p class="fine">这个网站不加载第三方资源，也没有加访问统计。</p>
   </div>
 </footer>
 ${scripts}
@@ -68,7 +68,7 @@ const SPECIMEN = `<figure class="specimen rise" style="--i:3" aria-label="示例
       <span class="spec-src">zhihu.com · 回答示例</span>
       <span class="badge" aria-hidden="true"><span class="bar"><i class="w"></i><i class="s"></i></span>48% AI</span>
     </div>
-    <p class="spec-body">周末去了一趟社区图书馆，门口的楼层图换成了手绘版，比原来好认多了。<mark class="weak" data-score="0.71" style="--d:.9s">此外，图书馆还应定期收集读者反馈，对容易走错的区域优先调整。</mark>我在二楼找了半天旧期刊，最后是一位志愿者阿姨带我过去的。<mark class="strong" data-score="0.94" style="--d:1.6s">通过逐步落实这些措施，既能降低新读者的学习成本，也能让志愿者把时间留给更需要帮助的人。</mark></p>
+    <p class="spec-body">周末去了一趟社区图书馆，门口的楼层图换成了手绘版，比原来好认多了。<mark class="weak" style="--d:.9s">此外，图书馆还应定期收集读者反馈，对容易走错的区域优先调<span class="tail">整。<b class="score">0.71</b></span></mark>我在二楼找了半天旧期刊，最后是一位志愿者阿姨带我过去的。<mark class="strong" style="--d:1.6s">通过逐步落实这些措施，既能降低新读者的学习成本，也能让志愿者把时间留给更需要帮助的<span class="tail">人。<b class="score">0.94</b></span></mark></p>
     <figcaption class="spec-legend"><span><i class="k-weak"></i>弱信号</span><span><i class="k-strong"></i>强信号</span><span>有 AI 信号不等于确定是 AI 写的</span></figcaption>
   </figure>`;
 
@@ -80,7 +80,7 @@ function home(index) {
 <section class="wrap hero">
   <div>
     <p class="kicker rise" style="--i:0">Chrome 扩展 · 本机推理 · v${esc(version)}</p>
-    <h1 class="rise" style="--i:1">在 Chrome 本地查看网页文字的 <span class="hl">AI 写作信号</span></h1>
+    <h1 class="rise" style="--i:1">在 Chrome 本地查看网页文字的 AI 写作信号</h1>
     <p class="lead rise" style="--i:2">按句标出正文里有 AI 写作信号的地方，并在知乎首页、搜索结果和问题页里逐条标记。模型在你的浏览器里运行，网页内容不会上传。</p>
     <div class="cta rise" style="--i:3">
       <a class="btn primary" href="${esc(ZIP)}">下载 Chrome 扩展 ${arrow}</a>
@@ -94,8 +94,8 @@ function home(index) {
 <section class="wrap section">
   <div class="section-head">
     <div>
-      <p class="kicker">01 · 在知乎上</p>
-      <h2>刷知乎时，每条回答旁边都有一个标记</h2>
+      <p class="kicker">在知乎上</p>
+      <h2>刷知乎时，每条回答都带一个标记</h2>
     </div>
     <p class="lead">列表页的标记在标题右侧，问题页的标记在每条回答的作者信息下方。滚动加载出的新回答会自动排队检测，离屏幕中间近的先检测。</p>
   </div>
@@ -107,20 +107,17 @@ function home(index) {
 </section>
 
 <section class="wrap section">
-  <p class="kicker">02 · 三个原则</p>
+  <p class="kicker">三个原则</p>
   <div class="principles">
     <article class="principle">
-      <span class="num">I</span>
       <h3>在你的电脑上算</h3>
       <p>有 WebGPU 时用显卡运行，否则在 CPU 上用 WASM 运行。正文和结果都留在 Chrome 里。</p>
     </article>
     <article class="principle">
-      <span class="num">II</span>
       <h3>按句子给出依据</h3>
       <p>不只给一个总分。每个被标记的句子都能在页面上高亮、定位，并看到它的平均分数。</p>
     </article>
     <article class="principle">
-      <span class="num">III</span>
       <h3>误报可以申诉</h3>
       <span class="stamp" aria-hidden="true">已核验</span>
       <p>有证据表明是人写的内容，可以收进<a href="allowlist/">核验名单</a>，扩展会显示「已核验」。目前收录 ${index.count} 条。</p>
@@ -130,7 +127,7 @@ function home(index) {
 
 <section class="wrap section split">
   <div>
-    <p class="kicker">03 · 安装</p>
+    <p class="kicker">安装</p>
     <h2>四步装好</h2>
     <ol class="steps">
       <li><span>下载并解压<a href="${esc(ZIP)}">最新安装包</a>。</span></li>
@@ -140,7 +137,7 @@ function home(index) {
     </ol>
   </div>
   <div>
-    <p class="kicker">04 · 怎么读结果</p>
+    <p class="kicker">怎么读结果</p>
     <h2>百分比不是“有多少是 AI 写的”</h2>
     <div class="note">
       <p>标记上的百分比，是<strong>有 AI 信号的句子占已检测文字的比例</strong>。模型既会漏报，也会误报，在知乎以外的文体上准确率没有经过验证。</p>
@@ -194,7 +191,7 @@ function allowlistPage(items, index) {
     description: "经过人工核验、有证据表明是人写的内容、作者和网站。扩展遇到它们会显示「已核验」。",
     body: `
 <section class="wrap page-head">
-  <p class="kicker rise" style="--i:0">Allowlist · 公开档案</p>
+  <p class="kicker rise" style="--i:0">公开档案</p>
   <h1 class="rise" style="--i:1">核验名单</h1>
   <p class="lead rise" style="--i:2">这些内容有证据表明是人写的。扩展遇到它们会显示「已核验」，不再运行检测。作者和网站类的记录只覆盖核验日期及以前发布的内容。</p>
   <div class="stats rise" style="--i:3">
@@ -214,7 +211,7 @@ function allowlistPage(items, index) {
   </form>
   <p id="shown" class="fine" aria-live="polite"></p>
   <ol class="entries">${entries.map(entryCard).join("\n")}</ol>
-  <p id="none" class="empty" hidden>没有符合条件的记录。</p>` : `<div class="empty"><span class="stamp" aria-hidden="true">已核验</span><p>名单里还没有记录。如果你的文章被误判，<a href="../submit/">可以申请核验</a>。</p></div>`}
+  <p id="none" class="empty" hidden>没有符合条件的记录。</p>` : `<div class="empty"><p>名单里还没有记录。如果你的文章被误判，<a href="../submit/">可以申请核验</a>。</p></div>`}
 </section>`,
     scripts: entries.length ? '<script src="../assets/allowlist.js"></script>' : "",
   });
@@ -227,13 +224,13 @@ function submitPage() {
     description: "文章被误判为 AI 写作？提交证据，审核通过后收进核验名单。",
     body: `
 <section class="wrap page-head">
-  <p class="kicker rise" style="--i:0">Appeal · 误报申诉</p>
-  <h1 class="rise" style="--i:1">被误判了？<br>把证据交上来。</h1>
+  <p class="kicker rise" style="--i:0">误报申诉</p>
+  <h1 class="rise" style="--i:1">文章被误判了？<br>提交证据，申请核验。</h1>
   <p class="lead rise" style="--i:2">如果你能证明某篇内容是人写的，可以申请收进核验名单。名单和每条申请都在 GitHub 上公开，任何人都可以查看和核对。</p>
 </section>
 <section class="wrap paths">
   <article class="path primary rise" style="--i:3">
-    <span class="tag">推荐 · 不需要 Git</span>
+    <span class="tag">推荐 · 不需要会用 Git</span>
     <h2>填申请表</h2>
     <p>填好网址和证据，维护者审核后代你添加。在扩展侧边栏的检测结果下方点「认为是误报？申请核验」，会自动填好网址和标题。</p>
     <div>${ext(ISSUE, `打开申请表 ${arrow}`, "btn primary")}</div>
@@ -291,7 +288,7 @@ function notFound() {
   return page({ path: "404", up: BASE, title: "找不到页面 · AIText-Detector", description: "找不到页面", body: `
 <section class="wrap page-head">
   <p class="kicker">404</p>
-  <h1>这一页<span class="hl">找不到</span>了</h1>
+  <h1>找不到这个页面</h1>
   <p class="lead">链接可能已经失效。可以回到<a href="${BASE}">首页</a>，或者查看<a href="${BASE}allowlist/">核验名单</a>。</p>
 </section>` });
 }
