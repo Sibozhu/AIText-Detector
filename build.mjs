@@ -1,5 +1,6 @@
 import { build } from "esbuild";
 import { readFileSync, writeFileSync, cpSync, mkdirSync, rmSync, readdirSync, linkSync, copyFileSync, existsSync, statSync } from "node:fs";
+import { buildIndex, loadEntries, validateAll } from "./scripts/allowlist.mjs";
 const OUT = "dist";
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(`${OUT}/ort`, { recursive: true }); mkdirSync(`${OUT}/models`, { recursive: true });
@@ -12,7 +13,13 @@ const mcfg = JSON.parse(readFileSync(`${src}/inference_config.json`, "utf8"));
 const sizeMb = Math.round(readdirSync(src).reduce((a, f) => a + statSync(`${src}/${f}`).size, 0) / 1e6);
 const man = existsSync(`${src}/model_manifest.json`) ? JSON.parse(readFileSync(`${src}/model_manifest.json`, "utf8")) : null;
 const modelInfo = { remote: !!man, downloadMb: man ? Math.round(man.files.reduce((a, f) => a + f.size, 0) / 1e6) : 0, storedMb: man ? Math.round((man.embeddings.bytes + man.weights.bytes + man.files[1].size) / 1e6) : 0, modelAi: mcfg.model_ai_threshold, kind: mcfg.kind ?? "seq", name: mcfg.name ?? "laya-seqxgpt-zh-ai-detector", sizeMb, token: mcfg.token_threshold, strong: mcfg.strong_threshold ?? 0.9, ai: mcfg.ai_threshold };
-const common = { define: { __MODEL__: JSON.stringify(modelInfo), __TEST__: JSON.stringify(!!process.env.TEST_GRANT_ALL_SITES) }, bundle: true, minify: false, target: "chrome121", logLevel: "info" };
+// The project website on GitHub Pages: it serves the latest allowlist. A fork can point SITE_URL / REPO at its own.
+const SITE = process.env.SITE_URL || "https://sibozhu.github.io/AIText-Detector/", REPO = process.env.REPO || "Sibozhu/AIText-Detector";
+// The reviewed allowlist is compiled into the side panel, so matching works offline and from the first card.
+const entries = loadEntries(), problems = validateAll(entries);
+if (problems.length) throw new Error(`allowlist: ${problems.map((p) => `${p.file}: ${p.message}`).join("; ")}`);
+const allowlist = buildIndex(entries);
+const common = { define: { __MODEL__: JSON.stringify(modelInfo), __TEST__: JSON.stringify(!!process.env.TEST_GRANT_ALL_SITES), __SITE__: JSON.stringify(SITE), __REPO__: JSON.stringify(REPO), __ALLOWLIST__: JSON.stringify(allowlist) }, bundle: true, minify: false, target: "chrome121", logLevel: "info" };
 await build({ ...common, entryPoints: ["src/sidepanel.js", "src/background.js"], outdir: OUT, format: "esm" });
 await build({ ...common, entryPoints: ["src/worker.js"], outdir: OUT, format: "esm", external: ["./ort/ort.webgpu.min.mjs"] });
 await build({ ...common, entryPoints: ["src/extract.js", "src/zhihu_main.js", "src/zhihu_feed.js"], outdir: OUT, format: "iife" });

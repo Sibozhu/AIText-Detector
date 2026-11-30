@@ -23,6 +23,9 @@ try {
       postMessage(message) {
         if (message.type !== "score") return;
         scores.push(message);
+        // The panel found 202 on the reviewed allowlist, and 201's author reviewed only up to an earlier date.
+        if (message.key === "answer:202") { queueMicrotask(() => listener({ type: "allow", key: message.key, mode: "verified", text: "这篇内容已人工核验为人写", link: "https://site/allowlist/#x" })); return; }
+        if (message.key === "answer:201") queueMicrotask(() => listener({ type: "allow", key: message.key, mode: "noted", text: "作者已人工核验,但这篇较新" }));
         const pct = Number(message.key.split(":")[1]) - 200;
         const result = { pct, pAi: 0.3, aiThr: 0.5, chars: 200, weakChars: 2 * pct, strongChars: 0, sents: 5, flagged: 1, strong: 0, level: "clear" };
         queueMicrotask(() => listener({ type: "result", key: message.key, result }));
@@ -32,8 +35,15 @@ try {
   });
   await page.addStyleTag({ content: bundle("zhihu_feed.css") });
   for (const name of ["zhihu_main.js", "zhihu_feed.js", "extract.js"]) await page.addScriptTag({ content: bundle(name) });
-  await page.waitForFunction(() => document.querySelectorAll('.zhai-answer-badge-row > .zhai-badge[data-state="done"]').length === 2);
+  await page.waitForFunction(() => document.querySelectorAll('.zhai-answer-badge-row > .zhai-badge[data-state="done"], .zhai-answer-badge-row > .zhai-badge[data-state="verified"]').length === 2);
   assert.equal(await page.$eval('[name="203"] .zhai-badge', (b) => b.textContent), "字数不足");
+  const verified = await page.$eval('[name="202"] .zhai-badge', (b) => ({ state: b.dataset.state, text: b.textContent, tip: b.title, bar: getComputedStyle(b.querySelector(".zhai-bar")).display, mark: getComputedStyle(b.querySelector(".zhai-num"), "::before").content }));
+  assert.deepEqual(verified, { state: "verified", text: "已核验", tip: "这篇内容已人工核验为人写\n核验名单:https://site/allowlist/#x", bar: "none", mark: '"✓"' });
+  const noted = await page.$eval('[name="201"] .zhai-badge', (b) => ({ state: b.dataset.state, allow: b.dataset.allow, tip: b.title, mark: getComputedStyle(b.querySelector(".zhai-num"), "::after").content }));
+  assert.equal(noted.state, "done"); assert.equal(noted.allow, "noted"); assert.equal(noted.mark, '"✓"');
+  assert.match(noted.tip, /有 AI 信号不等于确定是 AI 写的。\n作者已人工核验,但这篇较新$/);
+  assert.deepEqual(await page.evaluate(() => window.fixtureScores.map((m) => m.meta)),
+    [{ author: "writer-201", published: "2021-03-01T10:00:00.000Z" }, { author: "writer-202", published: "2021-03-02T10:00:00.000Z" }]);
   const first = await page.evaluate(() => Object.fromEntries(window.fixtureScores.map((m) => [m.key, m.paragraphs.join("\n")])));
   assert.deepEqual(first, Object.fromEntries(answers.slice(0, 2).map((a) => [`answer:${a.id}`, a.text])));
   const extract = () => page.evaluate(() => window.__zhAiDetectPage.extract());
@@ -42,6 +52,7 @@ try {
   assert.equal(out.list, 3);
   assert.deepEqual(out.paragraphs, []);
   console.log("Question route scores two title-less answers separately and skips the short one.");
+  console.log("A reviewed answer shows 已核验 without a score, and a reviewed author's newer answer keeps its score with a note.");
 
   for (const width of [1040, 360]) {
     await page.setViewport({ width, height: 800 });

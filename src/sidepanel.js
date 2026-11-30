@@ -2,16 +2,19 @@ import { makeChunks } from "./chunk.js";
 import { initFeed } from "./feed.js";
 import { isPrepared, removeAll } from "./modelstore.js";
 import { countTextChars, MIN_TEXT_CHARS, shortTextMessage } from "./text_length.js";
+import { createMatcher, describeMatch } from "./allowlist.js";
 
 const $ = (id) => document.getElementById(id);
 const els = { engine: $("engine"), status: $("status"), progress: $("progress"), page: $("btn-page"), stop: $("btn-stop"),
   text: $("text"), btnText: $("btn-text"), follow: $("opt-follow"), hl: $("opt-hl"), feed: $("opt-feed"),
   gWeak: $("g-weak"), gStrong: $("g-strong"), gNum: $("g-num"), clear: $("btn-clear"), chunk: $("chunk"), summary: $("summary"),
-  sumTitle: $("sum-title"), sumLine: $("sum-line"), sumMeta: $("sum-meta"), sumDoc: $("sum-doc"), sumScope: $("sum-scope"), sumHl: $("sum-hl"), list: $("chunks") };
+  sumTitle: $("sum-title"), sumLine: $("sum-line"), sumMeta: $("sum-meta"), sumDoc: $("sum-doc"), sumScope: $("sum-scope"), sumHl: $("sum-hl"), list: $("chunks"),
+  sumReport: $("sum-report"), allowBox: $("allow-box"), allowText: $("allow-text"), allowLink: $("allow-link"), anyway: $("btn-anyway") };
 
 const params = new URLSearchParams(location.search);
 let STRONG = 0.9; // sentence mean at or above this is shown as a strong signal; set by the model's config
 const MODEL = __MODEL__; // filled in at build time from the packaged model's config
+const SITE = __SITE__, REPO = __REPO__; // the project website (GitHub Pages) and repository
 const BILINGUAL = MODEL.kind === "rbt3" || MODEL.kind === "laya3";
 const REMOTE = MODEL.remote === true; // weights are downloaded on first use instead of being packaged
 const EN_STOP = new Set("the of and to in is that for it with as was on are be this by at from or an have not but they which you we his her their has had were been its".split(" "));
@@ -24,7 +27,13 @@ const EN_STOP = new Set("the of and to in is that for it with as was on are be t
     : BILINGUAL
     ? `当前模型:${MODEL.name}(3 层 RBT3,中英文)。它的训练数据是知乎、中英文论文、OpenReview 等;抽查中它把一些确定由人写的中文散文和报道也大面积标成了 AI,误报明显,请谨慎看待结果。`
     : `当前模型:${MODEL.name}。它只在知乎回答和按句子拼接的人机混写样本上训练和评测,对公众号、新闻、论文等其他文体的准确率没有验证。`);
-  set("foot-net", REMOTE ? `检测模型不随扩展打包:首次使用时从 Hugging Face 或魔搭下载(约 ${MODEL.downloadMb} MB),校验后保存在浏览器里(约 ${MODEL.storedMb} MB)。除了这次下载,扩展不发其他网络请求。` : "");
+  set("foot-net", (REMOTE ? `检测模型不随扩展打包:首次使用时从 Hugging Face 或魔搭下载(约 ${MODEL.downloadMb} MB),校验后保存在浏览器里(约 ${MODEL.storedMb} MB)。` : "")
+    + "扩展每天最多从项目网站下载一次公开的核验名单,请求里不包含你正在看的网页。除此之外,扩展不发其他网络请求。");
+  const foot = document.getElementById("foot-allow");
+  if (foot) {
+    const a = document.createElement("a"); a.href = new URL("allowlist/", SITE).href; a.target = "_blank"; a.rel = "noopener"; a.textContent = "核验名单";
+    foot.append("有证据表明是人写的内容会收进", a, ",扩展遇到它们显示「已核验」,不运行检测。名单匹配在本机完成。");
+  }
   set("foot-src", BILINGUAL ? "" : "\"模型猜测的来源\"只在 11 个已知模型里选,不包含豆包、元宝、文心等,仅供参考。");
   set("foot-chunk", MODEL.kind !== "rbt3" ? "文章按块送进模型,同一句话换一种分块方式,分数可能变化;几句话被标记不能说明作者用了 AI。" : BILINGUAL ? "模型每次只看 254 个 token(约 250 个汉字)的窗口,同一句话落在不同窗口里分数可能变化;几句话被标记不能说明作者用了 AI。" : "文章按块送进模型,同一句话换一种分块方式,分数可能变化;几句话被标记不能说明作者用了 AI。");
 }
@@ -267,6 +276,26 @@ function renderSummary(final) {
   if (job.lowHan) notes.push("这段文字里中文比例偏低,模型只适用于中文。");
   notes.push("有 AI 信号不等于确定是 AI 写的。");
   els.sumScope.textContent = notes.join("");
+  if (els.sumReport) {
+    els.sumReport.hidden = !(final && job.url && /^https?:/.test(job.url));
+    if (!els.sumReport.hidden) els.sumReport.href = appealUrl(job.url, job.title);
+  }
+}
+
+// A prefilled public GitHub issue asking for this page to be reviewed. Opened only when the reader clicks.
+function appealUrl(url, title) {
+  const q = new URLSearchParams({ template: "allowlist.yml", title: `核验申请:${(title || url).slice(0, 80)}`, target: url, page_title: title || "" });
+  return `https://github.com/${REPO}/issues/new?${q}`;
+}
+
+function showAllow(hit, { tabId, anyway = false }) {
+  if (!els.allowBox) return;
+  els.allowBox.hidden = false;
+  els.allowBox.dataset.mode = hit.mode;
+  els.allowText.textContent = describeMatch(hit);
+  els.allowLink.href = allowLink(hit.entry.id);
+  els.anyway.hidden = !anyway;
+  els.anyway.onclick = () => analysePage(tabId, { force: true });
 }
 
 function setBadge(tabId, text, color) {
@@ -324,7 +353,8 @@ function finish(text, isError = false) {
 
 const SOURCE_LABEL = { selection: "页面选中的文字", weixin: "公众号正文", zhihu: "知乎回答正文", readability: "自动识别的正文", page: "页面全部文字", paste: "粘贴的文本" };
 
-async function analyse({ paragraphs, title, source, tabId, key, auto }, run) {
+async function analyse({ paragraphs, title, source, tabId, key, auto, url = null, allow: hit = null }, run) {
+  if (hit) showAllow(hit, { tabId }); // a reviewed author or site, but this page is newer or undated: say so, then score it
   const chars = countTextChars(paragraphs.join("\n"));
   if (chars < MIN_TEXT_CHARS) {
     setBadge(tabId, "");
@@ -353,7 +383,7 @@ async function analyse({ paragraphs, title, source, tabId, key, auto }, run) {
     otherLatin = words.length >= 30 && words.filter((w) => EN_STOP.has(w)).length / words.length < 0.15;
   }
   if (REMOTE && !modelReady) { finish(modelBusy ? "模型还在下载,完成后再点一次「检测」。" : "请先下载检测模型(见上方)。", !auto); return; }
-  job = { id: ++jobSeq, chunks, results: new Array(chunks.length), hl: new Array(chunks.length), ms: 0, title, source,
+  job = { id: ++jobSeq, chunks, results: new Array(chunks.length), hl: new Array(chunks.length), ms: 0, title, source, url: source === "selection" ? null : url,
     sourceLabel: SOURCE_LABEL[source] ?? source, locatable: tabId != null, tabId, key: source === "selection" ? null : key, lowHan: !BILINGUAL && han / letters < 0.5, otherLatin };
   document.body.dataset.state = "running";
   els.summary.hidden = true; els.sumHl.hidden = true;
@@ -377,6 +407,7 @@ function beginRun() {
   if (scoring && job && worker) worker.postMessage({ type: "cancel", job: job.id });
   scoring = false;
   setBusy(true); els.list.replaceChildren(); els.summary.hidden = true; job = null;
+  if (els.allowBox) els.allowBox.hidden = true;
   document.body.dataset.state = "running";
   return ++runSeq;
 }
@@ -390,7 +421,7 @@ function pageErrorText(msg) {
   return `读取页面失败:${msg}`;
 }
 
-async function analysePage(tabId, { auto = false } = {}) {
+async function analysePage(tabId, { auto = false, force = false } = {}) {
   const run = beginRun();
   setStatus("读取页面正文…");
   try {
@@ -416,8 +447,16 @@ async function analysePage(tabId, { auto = false } = {}) {
         + "要查看某一条的逐句结果，请选中它的正文再点检测。");
       return;
     }
+    // A selection is scored as asked: on a page with several answers the URL may name a different one.
+    const hit = force || result?.source === "selection" ? null : allow.match({ url: result?.url ?? tab.url, author: result?.author, published: result?.published });
+    if (hit?.mode === "verified") {
+      showAllow(hit, { tabId, anyway: true });
+      setBadge(tabId, "✓", "#2f6f3e");
+      finish("这篇内容在核验名单里,没有运行检测。");
+      return;
+    }
     if (!result?.paragraphs?.length) throw new Error("页面上没有找到可检测的正文(PDF 等非网页内容暂不支持)");
-    await analyse({ ...result, tabId, key, auto }, run);
+    await analyse({ ...result, tabId, key, auto, allow: hit }, run);
   } catch (e) {
     if (run === runSeq) finish(pageErrorText(String(e?.message ?? e)), !auto);
   }
@@ -563,6 +602,30 @@ if (REMOTE) {
   }).catch(() => showModel(MODEL_PROMPT));
 }
 
+// ---- reviewed allowlist ----
+// The list compiled into this version is used at once. The website's copy, downloaded at most once a day
+// without any page information, replaces it when it is at least as new. Matching happens here, locally.
+const packaged = __ALLOWLIST__;
+let allow = createMatcher(packaged);
+const ALLOW_EVERY = 24 * 3600e3;
+function allowLink(id) { return `${new URL("allowlist/", SITE).href}#${encodeURIComponent(id)}`; }
+const validIndex = (x) => x && x.format === 1 && Array.isArray(x.entries) ? x : null;
+const newer = (a, b) => (!a ? b : !b ? a : (a.updated ?? "") >= (b.updated ?? "") ? a : b);
+async function loadAllowlist() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem("allowlist") ?? "null"); } catch { /* storage unavailable */ }
+  allow = createMatcher(newer(validIndex(saved?.index), packaged));
+  if (__TEST__ || Date.now() - (saved?.checkedAt ?? 0) < ALLOW_EVERY) return;
+  let index = validIndex(saved?.index);
+  try {
+    const res = await fetch(new URL("allowlist.json", SITE), { cache: "no-cache", credentials: "omit", referrerPolicy: "no-referrer" });
+    if (res.ok) index = validIndex(await res.json()) ?? index;
+  } catch { /* offline or the site is not published yet: keep what we have */ }
+  try { localStorage.setItem("allowlist", JSON.stringify({ checkedAt: Date.now(), index })); } catch { /* storage unavailable */ }
+  allow = createMatcher(newer(index, packaged));
+}
+loadAllowlist();
+
 // ---- zhihu list badges ----
 let feedOn = true; try { feedOn = localStorage.getItem("feed") !== "0"; } catch { /* storage unavailable */ }
 if (els.feed) els.feed.checked = feedOn;
@@ -577,15 +640,15 @@ async function workerForFeed() {
 const feedStats = new Map();
 function renderFeedStats() {
   const el = document.getElementById("feed-stats"); if (!el) return;
-  const tot = { cards: 0, read: 0, full: 0, excerpt: 0, done: 0, skip: 0, wait: 0, error: 0 }, via = {};
+  const tot = { cards: 0, read: 0, full: 0, excerpt: 0, done: 0, verified: 0, skip: 0, wait: 0, error: 0 }, via = {};
   for (const s of feedStats.values()) { for (const k of Object.keys(tot)) tot[k] += s[k] ?? 0; for (const [k, v] of Object.entries(s.via ?? {})) via[k] = (via[k] ?? 0) + v; }
   el.hidden = !feedStats.size;
   const src = [["html", "组件"], ["item", "组件"], ["answer", "组件"], ["article", "组件"], ["data", "组件"], ["store", "数据仓库"], ["dom", "页面文字"]]
     .reduce((m, [k, name]) => { if (via[k]) m.set(name, (m.get(name) ?? 0) + via[k]); return m; }, new Map());
-  el.textContent = `知乎列表:页面上 ${tot.cards} 篇,已读取 ${tot.read} 篇(全文 ${tot.full},只有摘要 ${tot.excerpt}),已检测 ${tot.done},排队 ${tot.wait},跳过 ${tot.skip}${tot.error ? `,出错 ${tot.error}` : ""}`
+  el.textContent = `知乎列表:页面上 ${tot.cards} 篇,已读取 ${tot.read} 篇(全文 ${tot.full},只有摘要 ${tot.excerpt}),已检测 ${tot.done}${tot.verified ? `,已核验 ${tot.verified}` : ""},排队 ${tot.wait},跳过 ${tot.skip}${tot.error ? `,出错 ${tot.error}` : ""}`
     + (src.size ? ` · 文字来源:${[...src].map(([k, v]) => `${k} ${v}`).join("、")}` : "");
 }
-const feed = initFeed({ bilingual: BILINGUAL, onStats: (tabId, s) => { if (s) feedStats.set(tabId, s); else feedStats.delete(tabId); renderFeedStats(); }, ensureWorker: workerForFeed, postToWorker: (m) => worker?.postMessage(m), chunkStats, thresholds: () => ({ ai: aiThr, token: tokThr, strong: STRONG }), isEnabled: () => feedOn && modelReady, disabledTip: () => (feedOn && !modelReady ? "先在扩展侧边栏里下载检测模型" : null) });
+const feed = initFeed({ bilingual: BILINGUAL, onStats: (tabId, s) => { if (s) feedStats.set(tabId, s); else feedStats.delete(tabId); renderFeedStats(); }, ensureWorker: workerForFeed, postToWorker: (m) => worker?.postMessage(m), chunkStats, thresholds: () => ({ ai: aiThr, token: tokThr, strong: STRONG }), isEnabled: () => feedOn && modelReady, disabledTip: () => (feedOn && !modelReady ? "先在扩展侧边栏里下载检测模型" : null), allowlist: () => allow, allowLink });
 els.feed?.addEventListener("change", () => {
   feedOn = els.feed.checked;
   try { localStorage.setItem("feed", feedOn ? "1" : "0"); } catch { /* storage unavailable */ }
@@ -593,4 +656,4 @@ els.feed?.addEventListener("change", () => {
 });
 
 // Test hook: lets an automated test read results without scraping the DOM.
-window.__zhAiDetect = { get modelReady() { return modelReady; }, get job() { return job; }, get engine() { return engine; }, get thresholds() { return { ai: aiThr, token: tokThr, strong: STRONG }; } };
+window.__zhAiDetect = { get allowlist() { return allow; }, get modelReady() { return modelReady; }, get job() { return job; }, get engine() { return engine; }, get thresholds() { return { ai: aiThr, token: tokThr, strong: STRONG }; } };

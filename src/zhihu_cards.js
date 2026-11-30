@@ -17,3 +17,19 @@ export function cardIdentity(card) {
     ?? card.querySelector(".ContentItem-title a")?.getAttribute("href");
   return id ? { type, id } : null;
 }
+
+// The author's profile token and the publish date, read from the card's microdata when it has them.
+// Only metadata that belongs to the card itself counts, not that of a nested author or question block.
+export function cardMeta(card) {
+  if (!card) return { author: null, published: null };
+  const own = (sel) => [...card.querySelectorAll(sel)].find((m) => {
+    const scope = m.parentElement?.closest("[itemscope]");
+    return !scope || scope === card || !card.contains(scope);
+  });
+  const href = card.querySelector('[itemprop="author"] meta[itemprop="url"]')?.content
+    ?? card.querySelector('.AuthorInfo a[href*="/people/"], .UserLink-link[href*="/people/"]')?.getAttribute("href");
+  let author = href?.match(/\/people\/([^/?#]+)/)?.[1] ?? null;
+  try { if (author) author = decodeURIComponent(author); } catch { /* keep as is */ }
+  const published = own('meta[itemprop="dateCreated"]')?.content ?? own('meta[itemprop="datePublished"]')?.content ?? null;
+  return { author, published };
+}

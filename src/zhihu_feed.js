@@ -1,7 +1,7 @@
 // Score Zhihu cards as they come into view. Question pages show a badge below each answer's author row.
 // The model runs in the extension's side panel; while the panel is closed the badges stay idle.
 import { countTextChars, MIN_TEXT_CHARS, SHORT_TEXT_LABEL, shortTextMessage } from "./text_length.js";
-import { ANSWER_CARDS, FEED_CARDS, cardIdentity, questionRoute } from "./zhihu_cards.js";
+import { ANSWER_CARDS, FEED_CARDS, cardIdentity, cardMeta, questionRoute } from "./zhihu_cards.js";
 
 const MAX_CHARS = 2400; // only the beginning of long texts is scored, to keep browsing fast
 const BLOCKS = new Set(["P", "LI", "H1", "H2", "H3", "H4", "H5", "H6", "BLOCKQUOTE", "PRE", "DIV", "UL", "OL", "FIGCAPTION", "TR", "HR", "SECTION"]);
@@ -119,15 +119,17 @@ function paint(card, st) {
   const b = badgeOf(card);
   if (!b) return;
   const num = b.querySelector(".zhai-num"), weak = b.querySelector(".zhai-weak"), strong = b.querySelector(".zhai-strong");
-  b.dataset.state = st.state; b.dataset.level = st.level ?? ""; b.dataset.scope = st.scope ?? "";
+  b.dataset.state = st.state; b.dataset.level = st.level ?? ""; b.dataset.scope = st.scope ?? ""; b.dataset.allow = st.allow?.mode ?? "";
   let pctWeak = 0, pctStrong = 0, label = "", tip = "";
   if (st.state === "done") {
     const r = st.result;
     pctStrong = (100 * r.strongChars) / Math.max(1, r.chars); pctWeak = (100 * (r.weakChars + r.strongChars)) / Math.max(1, r.chars);
     label = `${r.pct}% AI`;
     tip = `${r.sents} 句中 ${r.flagged} 句有 AI 信号(强信号 ${r.strong} 句),占已检测文字的 ${r.pct}%。\n整体分类分数 ${r.pAi.toFixed(2)}(阈值 ${r.aiThr.toFixed(2)},${r.pAi >= r.aiThr ? "判为 AI" : "判为人类"})。\n`
-      + `${SCOPE_NOTE[st.scope]}${st.total > st.used ? `,只看了前 ${st.used} 字(共 ${st.total} 字)` : `,${st.used} 字`}。\n有 AI 信号不等于确定是 AI 写的。`;
-  } else if (st.state === "queued") { label = "排队"; tip = "等待检测"; }
+      + `${SCOPE_NOTE[st.scope]}${st.total > st.used ? `,只看了前 ${st.used} 字(共 ${st.total} 字)` : `,${st.used} 字`}。\n有 AI 信号不等于确定是 AI 写的。`
+      + (st.allow ? `\n${st.allow.text}` : "");
+  } else if (st.state === "verified") { label = "已核验"; tip = `${st.allow.text}\n核验名单:${st.allow.link}`; }
+  else if (st.state === "queued") { label = "排队"; tip = "等待检测"; }
   else if (st.state === "running") { label = "检测中"; tip = "正在检测"; }
   else if (st.state === "idle" && port && enabled && st.paragraphs) { label = "排队"; tip = "等待检测:离屏幕中间近的先检测"; b.dataset.state = "queued"; }
   else if (st.state === "idle") { label = "未检测"; tip = idleTip ?? "打开扩展的侧边栏后会自动检测列表里的文章"; }
@@ -156,12 +158,12 @@ function report() {
   reportTimer = null;
   if (!port) return;
   const page = pageCards();
-  const n = { cards: page.length, read: 0, full: 0, excerpt: 0, done: 0, skip: 0, wait: 0, error: 0, via: {} };
+  const n = { cards: page.length, read: 0, full: 0, excerpt: 0, done: 0, verified: 0, skip: 0, wait: 0, error: 0, via: {} };
   for (const key of new Set(Array.from(page, (card) => card.dataset.zhaiKey))) {
     const st = states.get(key);
     if (!st) continue;
     n.read++; if (st.scope === "excerpt") n.excerpt++; else n.full++;
-    if (st.state === "done") n.done++; else if (st.state === "skip") n.skip++; else if (st.state === "error") n.error++; else n.wait++;
+    if (st.state === "done") n.done++; else if (st.state === "verified") n.verified++; else if (st.state === "skip") n.skip++; else if (st.state === "error") n.error++; else n.wait++;
     if (st.via) n.via[st.via] = (n.via[st.via] ?? 0) + 1;
   }
   try { port.postMessage({ type: "stats", stats: n }); } catch { /* panel gone */ }
@@ -182,6 +184,11 @@ function connect() {
     }
     else if (m.type === "hold") { const st = states.get(m.key); if (st && (st.state === "queued" || st.state === "running")) { setState(m.key, { ...st, state: "idle" }); if (!waiting.includes(m.key)) waiting.push(m.key); } }
     else if (m.type === "running") { const st = states.get(m.key); if (st) setState(m.key, { ...st, state: "running", sentAt: Date.now() }); }
+    else if (m.type === "allow") {
+      // "verified": not scored at all; "noted": the author was reviewed, but this card is still scored.
+      const st = states.get(m.key);
+      if (st) { setState(m.key, { ...st, ...(m.mode === "verified" ? { state: "verified" } : {}), allow: { mode: m.mode, text: m.text, link: m.link } }); if (m.mode === "verified") pump(); }
+    }
     else if (m.type === "result") { const st = states.get(m.key); if (st) setState(m.key, { ...st, state: "done", level: m.result.level, result: m.result }); pump(); }
     else if (m.type === "skip") { const st = states.get(m.key); if (st) setState(m.key, { ...st, state: "skip", label: m.label, tip: m.tip }); pump(); }
     else if (m.type === "error") { const st = states.get(m.key); if (st) setState(m.key, { ...st, state: "error", tip: m.message }); pump(); }
@@ -226,7 +233,7 @@ function pump() {
     const key = waiting.splice(bi, 1)[0], st = states.get(key);
     if (!st || st.state !== "idle") continue;
     setState(key, { ...st, state: "queued", sentAt: Date.now() });
-    try { port.postMessage({ type: "score", key, paragraphs: st.paragraphs }); out++; } catch { setState(key, { ...st, state: "idle" }); waiting.push(key); return; }
+    try { port.postMessage({ type: "score", key, paragraphs: st.paragraphs, meta: st.meta }); out++; } catch { setState(key, { ...st, state: "idle" }); waiting.push(key); return; }
   }
 }
 
@@ -235,7 +242,7 @@ function prepare(card) {
   if (!card.isConnected || !key || states.has(key)) return;
   const t = readCard(card);
   if (!t) return; // The answer body may still be loading.
-  const base = { scope: t.scope, via: t.via, used: t.used, total: t.total, paragraphs: t.paragraphs };
+  const base = { scope: t.scope, via: t.via, used: t.used, total: t.total, paragraphs: t.paragraphs, meta: cardMeta(card) };
   const chars = countTextChars(t.paragraphs.join("\n"));
   if (chars < MIN_TEXT_CHARS) {
     const scopeNote = t.scope === "excerpt" ? "当前只读到摘要，展开全文后会重新检查。" : t.scope === "preview" ? "当前只读到试读部分。" : "";

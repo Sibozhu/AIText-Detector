@@ -14,10 +14,11 @@ export const answers = [
 export const answerParagraphs = (text) => text.split("\n").map((p) => `<p>${p}</p>`).join("");
 
 export function answerHtml({ id, name, initials, text, follow }, { loading = false, metadataOnly = false } = {}) {
-  return `<article class="ContentItem AnswerItem" ${metadataOnly ? "" : `name="${id}" data-zop='{"itemId":${id},"type":"answer"}'`}>
+  return `<article class="ContentItem AnswerItem" itemscope ${metadataOnly ? "" : `name="${id}" data-zop='{"itemId":${id},"type":"answer"}'`}>
     <meta itemprop="url" content="${questionUrl}/answer/${id}">
+    <meta itemprop="dateCreated" content="2021-03-0${id % 10}T10:00:00.000Z">
     <div class="ContentItem-meta">
-      <div class="AuthorInfo"><span class="avatar">${initials}</span><strong>${name}</strong></div>
+      <div class="AuthorInfo" itemprop="author" itemscope><meta itemprop="url" content="https://www.zhihu.com/people/writer-${id}"><meta itemprop="dateCreated" content="2015-01-01"><span class="avatar">${initials}</span><strong>${name}</strong></div>
       ${follow ? '<button class="FollowButton" type="button">＋ 关注</button>' : ""}
     </div>
     <div class="RichContent"><div class="RichContent-inner"><div class="RichText ztext" itemprop="text">${loading ? "" : answerParagraphs(text)}</div></div></div>
