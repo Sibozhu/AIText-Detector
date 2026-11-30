@@ -1,0 +1,35 @@
+import { build } from "esbuild";
+import { readFileSync, writeFileSync, cpSync, mkdirSync, rmSync, readdirSync, linkSync, copyFileSync, existsSync, statSync } from "node:fs";
+const OUT = "dist";
+rmSync(OUT, { recursive: true, force: true });
+mkdirSync(`${OUT}/ort`, { recursive: true }); mkdirSync(`${OUT}/models`, { recursive: true });
+// MODEL=ms (default): the three-head laya-multilingual model; only its graph is packaged, the weights are downloaded on first use.
+// MODEL=seq (the older four-head model, ~620 MB packaged) or MODEL=rbt3 (~80 MB packaged, many false positives on human Chinese prose).
+const MODEL = process.env.MODEL || "ms";
+const src = `models_${MODEL}`;
+if (!existsSync(`${src}/inference_config.json`)) throw new Error(`missing ${src}/`);
+const mcfg = JSON.parse(readFileSync(`${src}/inference_config.json`, "utf8"));
+const sizeMb = Math.round(readdirSync(src).reduce((a, f) => a + statSync(`${src}/${f}`).size, 0) / 1e6);
+const man = existsSync(`${src}/model_manifest.json`) ? JSON.parse(readFileSync(`${src}/model_manifest.json`, "utf8")) : null;
+const modelInfo = { remote: !!man, downloadMb: man ? Math.round(man.files.reduce((a, f) => a + f.size, 0) / 1e6) : 0, storedMb: man ? Math.round((man.embeddings.bytes + man.weights.bytes + man.files[1].size) / 1e6) : 0, modelAi: mcfg.model_ai_threshold, kind: mcfg.kind ?? "seq", name: mcfg.name ?? "laya-seqxgpt-zh-ai-detector", sizeMb, token: mcfg.token_threshold, strong: mcfg.strong_threshold ?? 0.9, ai: mcfg.ai_threshold };
+const common = { define: { __MODEL__: JSON.stringify(modelInfo), __TEST__: JSON.stringify(!!process.env.TEST_GRANT_ALL_SITES) }, bundle: true, minify: false, target: "chrome121", logLevel: "info" };
+await build({ ...common, entryPoints: ["src/sidepanel.js", "src/background.js"], outdir: OUT, format: "esm" });
+await build({ ...common, entryPoints: ["src/worker.js"], outdir: OUT, format: "esm", external: ["./ort/ort.webgpu.min.mjs"] });
+await build({ ...common, entryPoints: ["src/extract.js", "src/zhihu_main.js", "src/zhihu_feed.js"], outdir: OUT, format: "iife" });
+cpSync("static", OUT, { recursive: true });
+for (const name of ["LICENSE", "THIRD_PARTY_NOTICES.md", "LICENSES"]) {
+  cpSync(name, `${OUT}/${name}`, { recursive: true });
+}
+if (process.env.TEST_GRANT_ALL_SITES) {
+  // Test-only build: grant the optional site access up front, because a headless browser cannot click the permission prompt.
+  const mf = JSON.parse(readFileSync(`${OUT}/manifest.json`, "utf8"));
+  mf.host_permissions = [...new Set([...(mf.host_permissions ?? []), ...mf.optional_host_permissions])]; delete mf.optional_host_permissions;
+  writeFileSync(`${OUT}/manifest.json`, JSON.stringify(mf, null, 2));
+}
+const ortDist = "node_modules/onnxruntime-web/dist";
+for (const f of ["ort.webgpu.min.mjs", "ort-wasm-simd-threaded.asyncify.mjs", "ort-wasm-simd-threaded.asyncify.wasm"]) copyFileSync(`${ortDist}/${f}`, `${OUT}/ort/${f}`);
+for (const f of readdirSync(src)) {
+  // Hard-link large files so the build does not duplicate them on disk.
+  if (statSync(`${src}/${f}`).size > 50e6) linkSync(`${src}/${f}`, `${OUT}/models/${f}`); else copyFileSync(`${src}/${f}`, `${OUT}/models/${f}`);
+}
+console.log("built", OUT, "model", MODEL);

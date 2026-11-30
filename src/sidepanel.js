@@ -1,0 +1,596 @@
+import { makeChunks } from "./chunk.js";
+import { initFeed } from "./feed.js";
+import { isPrepared, removeAll } from "./modelstore.js";
+import { countTextChars, MIN_TEXT_CHARS, shortTextMessage } from "./text_length.js";
+
+const $ = (id) => document.getElementById(id);
+const els = { engine: $("engine"), status: $("status"), progress: $("progress"), page: $("btn-page"), stop: $("btn-stop"),
+  text: $("text"), btnText: $("btn-text"), follow: $("opt-follow"), hl: $("opt-hl"), feed: $("opt-feed"),
+  gWeak: $("g-weak"), gStrong: $("g-strong"), gNum: $("g-num"), clear: $("btn-clear"), chunk: $("chunk"), summary: $("summary"),
+  sumTitle: $("sum-title"), sumLine: $("sum-line"), sumMeta: $("sum-meta"), sumDoc: $("sum-doc"), sumScope: $("sum-scope"), sumHl: $("sum-hl"), list: $("chunks") };
+
+const params = new URLSearchParams(location.search);
+let STRONG = 0.9; // sentence mean at or above this is shown as a strong signal; set by the model's config
+const MODEL = __MODEL__; // filled in at build time from the packaged model's config
+const BILINGUAL = MODEL.kind === "rbt3" || MODEL.kind === "laya3";
+const REMOTE = MODEL.remote === true; // weights are downloaded on first use instead of being packaged
+const EN_STOP = new Set("the of and to in is that for it with as was on are be this by at from or an have not but they which you we his her their has had were been its".split(" "));
+{
+  const set = (id, text) => { const el = document.getElementById(id); if (el) { if (text) el.textContent = text; else el.remove(); } };
+  set("input-hint", `选中文字时只检测所选内容。至少需要 ${MIN_TEXT_CHARS} 字才会检测，字数只统计文字和数字。`);
+  set("foot-thr", `模型给每个 token 一个 AI 概率,但单个 token 的边界不准,所以这里按句子取平均:平均值达到 ${MODEL.token.toFixed(3)} 记为弱信号(黄色),达到 ${MODEL.strong.toFixed(2)} 记为强信号(红色)。${MODEL.token.toFixed(3)} 是模型自带的阈值,${MODEL.strong.toFixed(2)} 是本扩展自己定的分界。`);
+  set("foot-train", MODEL.kind === "laya3"
+    ? `当前模型:${MODEL.name}(中英文)。它的训练数据是知乎、中英文论文、OpenReview 等;模型卡自己说明评测用的知乎数据不是盲测,在其他文体上没有独立验证。「判为 AI」用的是模型卡里的通用阈值 ${MODEL.ai},不是它保存的 ${MODEL.modelAi}(后者在人写文本上的误报率约 8%)。`
+    : BILINGUAL
+    ? `当前模型:${MODEL.name}(3 层 RBT3,中英文)。它的训练数据是知乎、中英文论文、OpenReview 等;抽查中它把一些确定由人写的中文散文和报道也大面积标成了 AI,误报明显,请谨慎看待结果。`
+    : `当前模型:${MODEL.name}。它只在知乎回答和按句子拼接的人机混写样本上训练和评测,对公众号、新闻、论文等其他文体的准确率没有验证。`);
+  set("foot-net", REMOTE ? `检测模型不随扩展打包:首次使用时从 Hugging Face 或魔搭下载(约 ${MODEL.downloadMb} MB),校验后保存在浏览器里(约 ${MODEL.storedMb} MB)。除了这次下载,扩展不发其他网络请求。` : "");
+  set("foot-src", BILINGUAL ? "" : "\"模型猜测的来源\"只在 11 个已知模型里选,不包含豆包、元宝、文心等,仅供参考。");
+  set("foot-chunk", MODEL.kind !== "rbt3" ? "文章按块送进模型,同一句话换一种分块方式,分数可能变化;几句话被标记不能说明作者用了 AI。" : BILINGUAL ? "模型每次只看 254 个 token(约 250 个汉字)的窗口,同一句话落在不同窗口里分数可能变化;几句话被标记不能说明作者用了 AI。" : "文章按块送进模型,同一句话换一种分块方式,分数可能变化;几句话被标记不能说明作者用了 AI。");
+}
+
+let worker = null, ready = null, engine = null, aiThr = null, tokThr = null, modelName = "";
+let fallbackBackend = null; // set to "wasm" after the GPU backend fails at run time
+let jobSeq = 0, job = null;
+let runSeq = 0;      // bumped whenever a run is started or abandoned; stale async steps check it
+let scoring = false; // true while the worker is working through the current job
+const highlightedTabs = new Set();
+const finished = new Map(); // "tabId|url" -> finished job, so switching back to a page does not re-run inference
+const FINISHED_MAX = 20;
+let follow = false, followTimer = null, myWindowId = null;
+
+function setStatus(text, isError = false) {
+  els.status.textContent = text;
+  els.status.classList.toggle("error", isError);
+}
+function setBusy(busy) {
+  els.page.disabled = busy; els.btnText.disabled = busy; els.chunk.disabled = busy;
+  els.stop.hidden = !busy; els.stop.disabled = false;
+}
+
+function describeEngine(info) {
+  const where = info.backend === "webgpu" ? "显卡(WebGPU)" : `CPU(WASM,${info.threads} 线程)`;
+  return `${modelName} · 本机推理:${where} · 加载 ${(info.loadMs / 1000).toFixed(1)} 秒` + (info.note ? ` · ${info.note}` : "");
+}
+
+function resetWorker() {
+  worker?.terminate(); worker = null; ready = null; engine = null;
+  els.engine.textContent = "模型未加载";
+  feed?.onWorkerReset();
+}
+
+function startWorker() {
+  if (ready) return ready;
+  const w = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+  worker = w;
+  ready = new Promise((resolve, reject) => {
+    w.addEventListener("message", (ev) => {
+      if (w !== worker) return;
+      const m = ev.data;
+      if (m.type === "status") {
+        if (modelBusy) { showModel(m.text, typeof m.progress === "number" ? m.progress : null); if (m.note) { mEls.note.hidden = false; mEls.note.textContent = m.note; } }
+        if (document.body.dataset.state === "running") {
+          setStatus(m.text);
+          if (typeof m.progress === "number") { els.progress.hidden = false; els.progress.value = m.progress; }
+          else els.progress.hidden = true;
+        }
+      } else if (m.type === "ready") {
+        engine = m.info; aiThr = m.aiThreshold; tokThr = m.tokenThreshold; STRONG = m.strongThreshold; modelName = m.modelName;
+
+        els.engine.textContent = describeEngine(engine);
+        if (REMOTE) modelNowReady();
+        resolve();
+      } else if (m.type === "error" && m.phase === "init") {
+        reject(Object.assign(new Error(m.message), { code: m.code }));
+      } else if (feed?.onWorkerMessage(m)) {
+        // A list-badge job hit a backend failure: reload the model, on the CPU if the GPU was in use.
+        if (m.type === "error" && m.fatal) { if (engine?.backend === "webgpu") fallbackBackend = "wasm"; resetWorker(); }
+      } else onJobMessage(m);
+    });
+    w.addEventListener("error", (e) => {
+      if (w !== worker) return;
+      const message = e?.message || "未知错误";
+      if (!engine) { reject(new Error(message)); return; }
+      // The worker died after it was ready: drop it so the next run starts clean.
+      const wasScoring = scoring;
+      resetWorker();
+      if (wasScoring) { scoring = false; renderSummary(true); finish(`推理线程异常退出:${message}。再点一次「检测」会重新加载模型。`, true); }
+    });
+  });
+  ready.catch(() => { if (w === worker) resetWorker(); });
+  w.postMessage({ type: "init", forceBackend: fallbackBackend ?? params.get("backend"), allowDownload: modelBusy, prefer: document.getElementById("model-src")?.value || null, testSources: TEST_SOURCES });
+  return ready;
+}
+
+// Run one of the helpers that extract.js installed in the page.
+async function inPage(tabId, method, args = []) {
+  const [{ result }] = await chrome.scripting.executeScript({
+    target: { tabId }, args: [method, args],
+    func: (method, args) => {
+      const api = globalThis.__zhAiDetectPage;
+      if (!api) throw new Error("page helper missing");
+      return api[method](...args);
+    },
+  });
+  return result;
+}
+
+// Sentence level from the mean per-token probability.
+function sentLevel(mean) { return mean == null ? "none" : mean >= STRONG ? "strong" : mean >= tokThr ? "weak" : "below"; }
+const LABEL = { strong: "强 AI 信号", weak: "弱 AI 信号", below: "未见 AI 信号" };
+
+// Per-chunk totals over its scored sentences.
+function chunkStats(r) {
+  const st = { chars: 0, weakChars: 0, strongChars: 0, sents: 0, flagged: 0, strong: 0 };
+  for (const x of r.sentences) {
+    const lv = sentLevel(x.mean);
+    if (lv === "none") continue;
+    const len = x.e - x.s;
+    st.sents++; st.chars += len;
+    if (lv === "strong") { st.strong++; st.flagged++; st.strongChars += len; }
+    else if (lv === "weak") { st.flagged++; st.weakChars += len; }
+  }
+  st.level = st.strong ? "strong" : st.flagged ? "weak" : "below";
+  return st;
+}
+const flaggedSentences = (r) => r.sentences.filter((x) => { const lv = sentLevel(x.mean); return lv === "weak" || lv === "strong"; });
+const stripLen = (t) => t.replace(/\s+/g, "").length;
+// A sentence as the page helper wants it: its text and its whitespace-free offset inside the chunk.
+const pageItem = (text, x) => ({ text: text.slice(x.s, x.e), off: stripLen(text.slice(0, x.s)) });
+const anchorOf = (text, r) => { const x = r.sentences.reduce((a, b) => (b.e - b.s > a.e - a.s ? b : a), r.sentences[0]); return x ? pageItem(text, x) : null; };
+
+function fmtP(p) {
+  if (p >= 0.01) return p.toFixed(2);
+  if (p >= 0.0001) return p.toFixed(4);
+  return "<0.0001";
+}
+
+async function highlightChunk(j, i) {
+  const r = j.results[i];
+  if (!j.locatable || !els.hl.checked || !r) return;
+  const text = j.chunks[i];
+  const items = flaggedSentences(r).map((x) => ({ ...pageItem(text, x), level: sentLevel(x.mean) }));
+  if (!items.length) return;
+  try {
+    const n = await inPage(j.tabId, "highlightSentences", [items, anchorOf(text, r)]);
+    j.hl[i] = n;
+    if (n.found > 0) { highlightedTabs.add(j.tabId); els.clear.hidden = false; }
+  } catch { j.hl[i] = { found: 0, missed: 0, failed: items.length }; }
+  if (j === job) renderHlNote();
+}
+
+function renderHlNote() {
+  const done = job.hl.filter(Boolean);
+  if (!job.locatable || !els.hl.checked || !done.length) { els.sumHl.hidden = true; return; }
+  const ok = done.reduce((a, n) => a + n.found, 0), missed = done.reduce((a, n) => a + n.missed, 0), failed = done.reduce((a, n) => a + (n.failed ?? 0), 0);
+  els.sumHl.hidden = false;
+  els.sumHl.textContent = failed
+    ? `网页已变化或权限失效,有 ${failed} 个句子没能在网页中高亮。`
+    : missed ? `已在网页中高亮 ${ok} 个句子;另有 ${missed} 个在网页中没有找到对应文字。`
+    : `已在网页中高亮 ${ok} 个句子。`;
+}
+
+async function clearHighlights() {
+  const tabs = [...highlightedTabs]; highlightedTabs.clear();
+  for (const id of tabs) { try { await inPage(id, "clearHighlights"); } catch { /* tab closed or navigated */ } }
+  els.clear.hidden = true;
+  if (job) { job.hl = new Array(job.chunks.length); els.sumHl.hidden = true; }
+}
+
+function renderPending(chunks) {
+  els.list.replaceChildren(...chunks.map((text, i) => {
+    const li = document.createElement("li");
+    li.className = "chunk pending";
+    li.dataset.index = String(i);
+    const head = document.createElement("div"); head.className = "head";
+    const left = document.createElement("span"); left.textContent = `第 ${i + 1} 块 · ${text.length} 字`;
+    const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = "等待中";
+    head.append(left, tag);
+    const pv = document.createElement("p"); pv.className = "preview"; pv.textContent = text;
+    li.append(head, pv);
+    return li;
+  }));
+}
+
+function renderChunk(i, r) {
+  const li = els.list.children[i];
+  if (!li) return;
+  const st = chunkStats(r), text = job.chunks[i];
+  li.className = `chunk ${st.level}`;
+  li.querySelector(".tag").textContent = st.flagged ? `${st.flagged}/${st.sents} 句有 AI 信号` : LABEL.below;
+  if (job.locatable) {
+    li.tabIndex = 0; li.setAttribute("role", "button");
+    li.setAttribute("aria-label", `第 ${i + 1} 块,${st.sents} 句中 ${st.flagged} 句有 AI 信号,在页面中定位这段文字`);
+    li.title = "点击在页面中定位";
+  } else li.style.cursor = "default";
+  if (st.flagged) {
+    // Replace the preview with the flagged sentences themselves.
+    const box = document.createElement("div"); box.className = "sents";
+    for (const x of flaggedSentences(r)) {
+      const lv = sentLevel(x.mean);
+      const p = document.createElement("p"); p.className = `sent ${lv}`; p.dataset.s = String(x.s); p.dataset.e = String(x.e);
+      const sc = document.createElement("span"); sc.className = "score"; sc.textContent = x.mean.toFixed(2);
+      p.append(sc, text.slice(x.s, x.e).trim());
+      p.title = `${LABEL[lv]}:这句话里各 token 的平均 AI 概率 ${x.mean.toFixed(2)}`;
+      box.append(p);
+    }
+    li.querySelector(".preview").replaceWith(box);
+  }
+  const doc = document.createElement("p"); doc.className = "src";
+  const isAi = r.pAi >= aiThr;
+  doc.textContent = `整块分类分数 ${fmtP(r.pAi)}(${isAi ? "达到" : "低于"}阈值 ${aiThr.toFixed(3)})`
+    + (isAi && r.top ? " · 模型猜测的来源(只在 11 个已知模型里选):" + r.top.map((t) => `${t.key.split("/")[1]} ${(t.p * 100).toFixed(0)}%`).join(" · ") : "");
+  li.append(doc);
+  if (r.truncated) {
+    const t = document.createElement("p"); t.className = "src"; t.textContent = "这一块超过模型长度上限,末尾部分没有被检测。";
+    li.append(t);
+  }
+}
+
+function renderSummary(final) {
+  if (!job) return;
+  const done = job.results.filter(Boolean);
+  if (!done.length) { els.summary.hidden = true; return; }
+  const tot = { chars: 0, weakChars: 0, strongChars: 0, sents: 0, flagged: 0, strong: 0 };
+  let tokens = 0, pAiSum = 0, propSum = 0;
+  for (const r of done) {
+    const st = chunkStats(r);
+    for (const k of Object.keys(tot)) tot[k] += st[k];
+    // Whole-text scores: token-weighted mean over chunks, as the reference implementation does over windows.
+    tokens += r.bodyTokens; pAiSum += r.pAi * r.bodyTokens; propSum += r.proportion * r.bodyTokens;
+  }
+  const truncated = done.filter((r) => r.truncated).length;
+  const chars = Math.max(1, tot.chars), flaggedChars = tot.weakChars + tot.strongChars;
+  els.summary.hidden = false;
+  els.sumTitle.textContent = job.title || "检测结果";
+  const partial = done.length < job.chunks.length;
+  const prog = !partial ? "" : final ? `(只检测了 ${done.length}/${job.chunks.length} 块,其余未检测)` : `(已完成 ${done.length}/${job.chunks.length} 块)`;
+  const pct = Math.round((100 * flaggedChars) / chars);
+  els.sumLine.textContent = tot.flagged
+    ? `${tot.sents} 个句子中 ${tot.flagged} 句出现 AI 信号(其中强信号 ${tot.strong} 句),约占已检测文字的 ${pct}%。${prog}`
+    : `${tot.sents} 个句子都没有出现 AI 信号。${prog}`;
+  const secs = (job.ms / 1000).toFixed(1);
+  els.sumMeta.textContent = `${job.sourceLabel} · 共 ${tot.chars} 字 · 推理用时 ${secs} 秒 · 句子阈值 ${tokThr.toFixed(3)}`
+    + (truncated ? ` · ${truncated} 块过长,末尾未检测` : "");
+  const pAi = pAiSum / tokens, prop = propSum / tokens;
+  els.sumDoc.textContent = `模型的另外两个输出:全文分类分数 ${fmtP(pAi)}(阈值 ${aiThr.toFixed(3)},${pAi >= aiThr ? "判为 AI" : "判为人类"})· 估计 AI 占比 ${Math.round(prop * 100)}%`;
+  els.gWeak.setAttribute("stroke-dasharray", `${(100 * flaggedChars) / chars} 100`);
+  els.gStrong.setAttribute("stroke-dasharray", `${(100 * tot.strongChars) / chars} 100`);
+  els.gNum.textContent = `${pct}%`;
+  job.summary = { ...tot, pct, pAi, proportion: prop };
+  setBadge(job.tabId, `${pct}%`, tot.strongChars ? "#c9372c" : flaggedChars ? "#b26a00" : "#5f6b7a");
+  els.summary.classList.toggle("cached", !!job.restored);
+  const notes = [];
+  if (BILINGUAL) notes.push("当前模型在人写的中文散文和报道上误报明显,结果请谨慎看待。");
+  else if (job.source !== "zhihu") notes.push("模型只在知乎回答上训练和评测,这类文本上的准确率没有验证。");
+  if (job.otherLatin) notes.push("这段文字看起来不是中文或英文,模型没有在其他语言上训练,结果不可靠。");
+  if (job.lowHan) notes.push("这段文字里中文比例偏低,模型只适用于中文。");
+  notes.push("有 AI 信号不等于确定是 AI 写的。");
+  els.sumScope.textContent = notes.join("");
+}
+
+function setBadge(tabId, text, color) {
+  if (tabId == null || !chrome.action) return;
+  // Tab-specific badge; Chrome clears it by itself when the tab navigates.
+  if (text) {
+    chrome.action.setBadgeBackgroundColor({ tabId, color }).catch(() => {});
+    chrome.action.setBadgeTextColor?.({ tabId, color: "#ffffff" }).catch(() => {});
+  }
+  chrome.action.setBadgeText({ tabId, text }).catch(() => {});
+}
+
+function remember(j) {
+  if (!j.key) return;
+  finished.delete(j.key); finished.set(j.key, j);
+  while (finished.size > FINISHED_MAX) finished.delete(finished.keys().next().value);
+}
+
+function restore(j) {
+  job = j; job.restored = true;
+  renderPending(j.chunks);
+  j.results.forEach((r, i) => { if (r) renderChunk(i, r); });
+  renderSummary(true); renderHlNote();
+  finish("检测完成。");
+}
+
+function onJobMessage(m) {
+  if (!job || m.job !== job.id) return;
+  if (m.type === "chunk") {
+    job.results[m.index] = m.result; job.ms += m.ms;
+    renderChunk(m.index, m.result); renderSummary(false);
+    highlightChunk(job, m.index);
+    els.progress.hidden = false; els.progress.value = (m.index + 1) / job.chunks.length;
+    if (!els.stop.disabled) setStatus(`正在检测第 ${Math.min(m.index + 2, job.chunks.length)}/${job.chunks.length} 块…`);
+  } else if (m.type === "done") {
+    scoring = false; remember(job); renderSummary(true); finish("检测完成。");
+  } else if (m.type === "cancelled") {
+    scoring = false; renderSummary(true); finish("已停止,上面是已完成部分的结果。");
+  } else if (m.type === "error") {
+    scoring = false; renderSummary(true);
+    if (m.fatal) {
+      const wasGpu = engine?.backend === "webgpu";
+      resetWorker();
+      if (wasGpu) fallbackBackend = "wasm";
+      finish(`检测中断:${m.message}。推理引擎已重置,再点一次「检测」会重新加载模型${wasGpu ? "(改用 CPU)" : ""}。`, true);
+    } else finish(`检测中断:${m.message}`, true);
+  }
+}
+
+function finish(text, isError = false) {
+  els.progress.hidden = true; setBusy(false); setStatus(text, isError);
+  els.list.querySelectorAll("li.chunk.pending .tag").forEach((t) => { t.textContent = "未检测"; });
+  document.body.dataset.state = isError ? "error" : "done";
+}
+
+const SOURCE_LABEL = { selection: "页面选中的文字", weixin: "公众号正文", zhihu: "知乎回答正文", readability: "自动识别的正文", page: "页面全部文字", paste: "粘贴的文本" };
+
+async function analyse({ paragraphs, title, source, tabId, key, auto }, run) {
+  const chars = countTextChars(paragraphs.join("\n"));
+  if (chars < MIN_TEXT_CHARS) {
+    setBadge(tabId, "");
+    finish(shortTextMessage(chars));
+    return;
+  }
+  const chunks = makeChunks(paragraphs, Number(els.chunk.value));
+  const cached = auto && source !== "selection" ? finished.get(key) : null;
+  if (cached?.chunks.length === chunks.length && chunks.every((text, i) => text === cached.chunks[i])) {
+    cached.hl = new Array(chunks.length);
+    restore(cached);
+    for (let i = 0; i < chunks.length && run === runSeq; i++) await highlightChunk(cached, i);
+    return;
+  }
+  const joined = chunks.join("");
+  const han = (joined.match(/\p{Script=Han}/gu) ?? []).length;
+  const letters = (joined.match(/[\p{L}\p{N}]/gu) ?? []).length || 1;
+  const latin = BILINGUAL ? (joined.match(/\p{Script=Latin}/gu) ?? []).length : 0;
+  if (BILINGUAL ? (han + latin) / letters < 0.5 : han / letters < 0.1) {
+    finish(BILINGUAL ? "这段文字基本不是中文或英文,已取消检测。" : "这段文字基本不是中文。模型只适用于中文文本,已取消检测。", !auto); return;
+  }
+  // Latin-script text with few English function words is probably another language: score it, but say so.
+  let otherLatin = false;
+  if (BILINGUAL && latin > han) {
+    const words = joined.toLowerCase().match(/\p{Script=Latin}+/gu) ?? [];
+    otherLatin = words.length >= 30 && words.filter((w) => EN_STOP.has(w)).length / words.length < 0.15;
+  }
+  if (REMOTE && !modelReady) { finish(modelBusy ? "模型还在下载,完成后再点一次「检测」。" : "请先下载检测模型(见上方)。", !auto); return; }
+  job = { id: ++jobSeq, chunks, results: new Array(chunks.length), hl: new Array(chunks.length), ms: 0, title, source,
+    sourceLabel: SOURCE_LABEL[source] ?? source, locatable: tabId != null, tabId, key: source === "selection" ? null : key, lowHan: !BILINGUAL && han / letters < 0.5, otherLatin };
+  document.body.dataset.state = "running";
+  els.summary.hidden = true; els.sumHl.hidden = true;
+  renderPending(chunks);
+  try {
+    if (!engine) setStatus(`首次使用需要加载约 ${MODEL.sizeMb} MB 的模型,请稍候…`);
+    await startWorker();
+  } catch (e) {
+    if (run === runSeq) finish(`模型加载失败:${e.message}`, true);
+    return;
+  }
+  if (run !== runSeq) return; // stopped while the model was loading
+  setStatus(`正在检测第 1/${chunks.length} 块…`);
+  els.progress.hidden = false; els.progress.value = 0;
+  scoring = true;
+  worker.postMessage({ type: "score", job: job.id, chunks, wantTokens: params.has("tokens") });
+}
+
+function beginRun() {
+  // A run that is still scoring is cancelled; its late messages are ignored because the job changes.
+  if (scoring && job && worker) worker.postMessage({ type: "cancel", job: job.id });
+  scoring = false;
+  setBusy(true); els.list.replaceChildren(); els.summary.hidden = true; job = null;
+  document.body.dataset.state = "running";
+  return ++runSeq;
+}
+
+function pageErrorText(msg) {
+  if (/gallery cannot be scripted|chrome:\/\/|chrome-extension:\/\/|edge:\/\/|devtools:\/\/|view-source:|about:/i.test(msg)) {
+    return "浏览器内置页面、扩展页面和应用商店页面无法检测。可以把文字复制后粘贴到「粘贴文本检测」里。";
+  }
+  if (/file:\/\//i.test(msg)) return "无法读取本地文件页面。请在扩展详情页打开「允许访问文件网址」后重试,或把文字粘贴到「粘贴文本检测」里。";
+  if (/Cannot access|permission|Missing host/i.test(msg)) return "没有读取这个页面的权限。请在该页面上点一下工具栏里的扩展图标,再点「检测当前页面」。";
+  return `读取页面失败:${msg}`;
+}
+
+async function analysePage(tabId, { auto = false } = {}) {
+  const run = beginRun();
+  setStatus("读取页面正文…");
+  try {
+    if (tabId == null) {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (!tab?.id) throw new Error("找不到当前标签页");
+      tabId = tab.id;
+    }
+    const tab = await chrome.tabs.get(tabId);
+    const key = tab.url ? `${tabId}|${tab.url}` : null;
+    await chrome.scripting.executeScript({ target: { tabId }, files: ["extract.js"] });
+    try { await inPage(tabId, "clearHighlights"); } catch { /* nothing to clear */ }
+    highlightedTabs.delete(tabId);
+    if (!highlightedTabs.size) els.clear.hidden = true;
+    const result = await inPage(tabId, "extract");
+    if (run !== runSeq) return;
+    if (result?.list !== undefined) {
+      const s = feedStats.get(tabId);
+      const scope = result.listKind === "question"
+        ? `这是知乎问题页，已加载 ${result.list} 条回答。检测结果显示在各回答的作者信息旁。`
+        : `这是知乎列表页,有 ${result.list} 篇:每篇的结果显示在标题右侧的标记上,不在这里汇总。`;
+      finish(scope + (feedOn ? (s ? "" : "如果页面没有显示检测标记，请刷新知乎页面。") : "「知乎卡片自动检测」当前已关闭。")
+        + "要查看某一条的逐句结果，请选中它的正文再点检测。");
+      return;
+    }
+    if (!result?.paragraphs?.length) throw new Error("页面上没有找到可检测的正文(PDF 等非网页内容暂不支持)");
+    await analyse({ ...result, tabId, key, auto }, run);
+  } catch (e) {
+    if (run === runSeq) finish(pageErrorText(String(e?.message ?? e)), !auto);
+  }
+}
+
+// ---- follow the active tab ---------------------------------------------------
+const ALL_SITES = { origins: ["<all_urls>"] };
+
+async function autoAnalyse(tabId, reloaded) {
+  if (!follow) return;
+  let tab;
+  try { tab = await chrome.tabs.get(tabId); } catch { return; }
+  if (!tab.active || tab.windowId !== myWindowId) return;
+  const showing = job?.tabId === tabId && job.key === `${tabId}|${tab.url}` && document.body.dataset.state !== "error";
+  if (showing && !reloaded) return; // already showing this page
+  if (!/^https?:/.test(tab.url ?? "")) {
+    beginRun(); finish("这个页面无法检测(浏览器内置页面或本地页面)。");
+    return;
+  }
+  analysePage(tabId, { auto: true });
+}
+
+function scheduleFollow(tabId, reloaded = false) {
+  if (!follow) return;
+  clearTimeout(followTimer);
+  followTimer = setTimeout(() => autoAnalyse(tabId, reloaded), 700);
+}
+
+async function setFollow(on, { ask }) {
+  if (on) {
+    let granted = false;
+    try { granted = ask ? await chrome.permissions.request(ALL_SITES) : await chrome.permissions.contains(ALL_SITES); } catch { granted = false; }
+    if (!granted) { on = false; if (ask) setStatus("没有获得读取网页的授权,自动检测未开启。", true); }
+  }
+  follow = on; els.follow.checked = on;
+  try { localStorage.setItem("follow", on ? "1" : "0"); } catch { /* storage unavailable */ }
+  return on;
+}
+
+async function locate(index, sentence) {
+  if (!job?.locatable || !job.results[index]) return;
+  const text = job.chunks[index];
+  try {
+    const ok = sentence
+      ? await inPage(job.tabId, "locateSentence", [pageItem(text, sentence), anchorOf(text, job.results[index])])
+      : await inPage(job.tabId, "locate", [text.split("\n")]);
+    if (!ok) setStatus("在页面中没有找到这段文字。", true);
+  } catch { setStatus("无法在页面中定位:页面已变化,或需要重新点击扩展图标授权。", true); }
+}
+function locateFromEvent(e) {
+  const li = e.target.closest("li.chunk"); if (!li) return false;
+  const sent = e.target.closest(".sent"), i = Number(li.dataset.index);
+  locate(i, sent ? { s: Number(sent.dataset.s), e: Number(sent.dataset.e) } : null);
+  return true;
+}
+
+els.page.addEventListener("click", () => analysePage());
+els.btnText.addEventListener("click", () => {
+  const run = beginRun();
+  analyse({ paragraphs: els.text.value.split(/\n+/), title: "粘贴的文本", source: "paste", tabId: null }, run);
+});
+els.clear.addEventListener("click", clearHighlights);
+els.hl.addEventListener("change", async () => {
+  if (!els.hl.checked) { await clearHighlights(); return; }
+  if (!job?.locatable) return;
+  for (let i = 0; i < job.results.length; i++) await highlightChunk(job, i);
+});
+els.stop.addEventListener("click", () => {
+  if (scoring && job && worker) {
+    worker.postMessage({ type: "cancel", job: job.id });
+    els.stop.disabled = true; setStatus("正在停止…");
+  } else {
+    runSeq++; // abandon a run that is still reading the page or loading the model
+    finish(engine || !ready ? "已停止。" : "已停止。模型会在后台继续加载,下次检测可以直接使用。");
+  }
+});
+els.list.addEventListener("click", locateFromEvent);
+els.list.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" && e.key !== " ") return;
+  if (locateFromEvent(e)) e.preventDefault();
+});
+// The toolbar icon was clicked while this panel was already open: analyse that tab, but only
+// if the click happened in this panel's own window.
+chrome.runtime?.onMessage?.addListener((m) => {
+  if (m?.type !== "action-clicked") return;
+  chrome.windows.getCurrent().then((w) => { if (w.id === m.windowId && !els.page.disabled) analysePage(m.tabId); }).catch(() => {});
+});
+
+els.follow.addEventListener("change", async () => {
+  // permissions.request must run inside this click.
+  const on = await setFollow(els.follow.checked, { ask: true });
+  if (on && !els.page.disabled) { const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }); if (tab?.id) scheduleFollow(tab.id); }
+});
+if (chrome.tabs?.onActivated) {
+  chrome.windows.getCurrent().then((w) => { myWindowId = w.id; }).catch(() => {});
+  chrome.tabs.onActivated.addListener(({ tabId, windowId }) => { if (windowId === myWindowId) scheduleFollow(tabId); });
+  chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+    if (tab.windowId !== myWindowId || !tab.active) return;
+    if (info.status === "complete") scheduleFollow(tabId, true);
+    else if (info.url && tab.status === "complete") scheduleFollow(tabId);
+  });
+  chrome.permissions.onRemoved?.addListener(() => { if (follow) setFollow(true, { ask: false }); });
+  let saved = null; try { saved = localStorage.getItem("follow"); } catch { /* ignore */ }
+  if (saved === "1") setFollow(true, { ask: false });
+}
+
+// ---- model download (builds that do not package the weights) ----
+let modelReady = !REMOTE, modelBusy = false;
+const TEST_SOURCES = __TEST__ && params.get("sources") ? JSON.parse(params.get("sources")) : undefined;
+const mEls = { box: $("model-box"), msg: $("model-msg"), go: $("btn-model"), stop: $("btn-model-stop"), src: $("model-src"), bar: $("model-progress"), note: $("model-note"), del: $("btn-model-del") };
+function showModel(text, progress = null) {
+  if (!mEls.box) return;
+  mEls.box.hidden = false; mEls.msg.textContent = text;
+  mEls.bar.hidden = progress == null; if (progress != null) mEls.bar.value = progress;
+  mEls.go.hidden = modelBusy; mEls.src.hidden = modelBusy; mEls.stop.hidden = !modelBusy;
+}
+function modelNowReady() {
+  const was = modelReady; modelReady = true; modelBusy = false;
+  if (mEls.box) mEls.box.hidden = true;
+  if (mEls.del) mEls.del.hidden = false;
+  if (!was) { feed?.setEnabled(feedOn); if (document.body.dataset.state !== "running") setStatus("模型已就绪,可以开始检测。"); }
+}
+const MODEL_PROMPT = `首次使用需要下载检测模型:约 ${MODEL.downloadMb} MB,下载并转换后在浏览器里占约 ${MODEL.storedMb} MB。会自动在 Hugging Face 和魔搭之间选较快的一个,中断后可以续传。`;
+async function downloadModel() {
+  modelBusy = true; mEls.go.textContent = "继续下载";
+  mEls.note.hidden = true; showModel("准备下载…");
+  resetWorker();
+  try { await startWorker(); } catch (e) {
+    modelBusy = false;
+    showModel(e.code === "cancelled" ? "已暂停。已下载的部分会保留,点「继续下载」接着下。" : `下载没有完成:${e.message}。已下载的部分会保留,可以换一个下载源再试。`);
+  }
+}
+if (REMOTE) {
+  mEls.go.addEventListener("click", downloadModel);
+  mEls.stop.addEventListener("click", () => { worker?.postMessage({ type: "stop-loading" }); mEls.stop.hidden = true; mEls.msg.textContent = "正在暂停…"; });
+  mEls.del?.addEventListener("click", async () => {
+    resetWorker(); await removeAll();
+    modelReady = false; mEls.del.hidden = true; mEls.go.textContent = "下载模型"; feed.setEnabled(false, "先在扩展侧边栏里下载检测模型");
+    showModel(MODEL_PROMPT); setStatus("已删除下载的模型。");
+  });
+  fetch(new URL("./models/model_manifest.json", import.meta.url)).then((r) => r.json()).then(isPrepared).then((ok) => {
+    if (ok) { modelReady = true; mEls.del.hidden = false; feed.setEnabled(feedOn); } else showModel(MODEL_PROMPT);
+  }).catch(() => showModel(MODEL_PROMPT));
+}
+
+// ---- zhihu list badges ----
+let feedOn = true; try { feedOn = localStorage.getItem("feed") !== "0"; } catch { /* storage unavailable */ }
+if (els.feed) els.feed.checked = feedOn;
+// Loading the model for the badges alone is announced in the status line unless a page run owns it.
+async function workerForFeed() {
+  const note = "正在为知乎列表加载模型…";
+  const idle = !engine && !els.status.textContent && document.body.dataset.state !== "running";
+  if (idle) setStatus(note);
+  try { await startWorker(); } finally { if (els.status.textContent === note) setStatus(""); }
+}
+// Per-tab counts reported by the list pages, shown under the option so it is visible whether full texts were read.
+const feedStats = new Map();
+function renderFeedStats() {
+  const el = document.getElementById("feed-stats"); if (!el) return;
+  const tot = { cards: 0, read: 0, full: 0, excerpt: 0, done: 0, skip: 0, wait: 0, error: 0 }, via = {};
+  for (const s of feedStats.values()) { for (const k of Object.keys(tot)) tot[k] += s[k] ?? 0; for (const [k, v] of Object.entries(s.via ?? {})) via[k] = (via[k] ?? 0) + v; }
+  el.hidden = !feedStats.size;
+  const src = [["html", "组件"], ["item", "组件"], ["answer", "组件"], ["article", "组件"], ["data", "组件"], ["store", "数据仓库"], ["dom", "页面文字"]]
+    .reduce((m, [k, name]) => { if (via[k]) m.set(name, (m.get(name) ?? 0) + via[k]); return m; }, new Map());
+  el.textContent = `知乎列表:页面上 ${tot.cards} 篇,已读取 ${tot.read} 篇(全文 ${tot.full},只有摘要 ${tot.excerpt}),已检测 ${tot.done},排队 ${tot.wait},跳过 ${tot.skip}${tot.error ? `,出错 ${tot.error}` : ""}`
+    + (src.size ? ` · 文字来源:${[...src].map(([k, v]) => `${k} ${v}`).join("、")}` : "");
+}
+const feed = initFeed({ bilingual: BILINGUAL, onStats: (tabId, s) => { if (s) feedStats.set(tabId, s); else feedStats.delete(tabId); renderFeedStats(); }, ensureWorker: workerForFeed, postToWorker: (m) => worker?.postMessage(m), chunkStats, thresholds: () => ({ ai: aiThr, token: tokThr, strong: STRONG }), isEnabled: () => feedOn && modelReady, disabledTip: () => (feedOn && !modelReady ? "先在扩展侧边栏里下载检测模型" : null) });
+els.feed?.addEventListener("change", () => {
+  feedOn = els.feed.checked;
+  try { localStorage.setItem("feed", feedOn ? "1" : "0"); } catch { /* storage unavailable */ }
+  feed.setEnabled(feedOn && modelReady, feedOn && !modelReady ? "先在扩展侧边栏里下载检测模型" : null);
+});
+
+// Test hook: lets an automated test read results without scraping the DOM.
+window.__zhAiDetect = { get modelReady() { return modelReady; }, get job() { return job; }, get engine() { return engine; }, get thresholds() { return { ai: aiThr, token: tokThr, strong: STRONG }; } };

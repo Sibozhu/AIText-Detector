@@ -1,0 +1,78 @@
+{
+  "manifest_version": 3,
+  "name": "AI 文本检测(本地推理)",
+  "short_name": "AI 文本检测",
+  "version": "0.7.0",
+  "description": "在浏览器本地检测 AI 写作信号，按句高亮网页正文，在知乎列表和问题页逐条标记。首次使用时下载模型。",
+  "minimum_chrome_version": "121",
+  "action": {
+    "default_title": "检测当前页面的 AI 写作信号",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "permissions": [
+    "sidePanel",
+    "activeTab",
+    "scripting",
+    "unlimitedStorage"
+  ],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
+  "cross_origin_embedder_policy": {
+    "value": "require-corp"
+  },
+  "cross_origin_opener_policy": {
+    "value": "same-origin"
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "optional_host_permissions": [
+    "<all_urls>"
+  ],
+  "host_permissions": [
+    "https://www.zhihu.com/*",
+    "https://huggingface.co/*",
+    "https://*.hf.co/*",
+    "https://modelscope.cn/*",
+    "https://*.modelscope.cn/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.zhihu.com/*"
+      ],
+      "js": [
+        "zhihu_main.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.zhihu.com/*"
+      ],
+      "js": [
+        "zhihu_feed.js"
+      ],
+      "css": [
+        "zhihu_feed.css"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}

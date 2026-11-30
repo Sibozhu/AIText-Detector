@@ -1,0 +1,10 @@
+{
+ "kind": "laya3",
+ "name": "laya-multilingual-zh-ai-detector",
+ "prefix": "",
+ "max_length": 2048,
+ "ai_threshold": 0.5,
+ "model_ai_threshold": 0.05,
+ "token_threshold": 0.45,
+ "strong_threshold": 0.8
+}

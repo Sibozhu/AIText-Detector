@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>AI 文本检测</title>
+<link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+<header>
+  <h1>AI 文本检测</h1>
+  <p id="engine" class="muted">模型未加载</p>
+</header>
+
+<section id="model-box" hidden>
+  <p id="model-msg"></p>
+  <p id="model-note" class="muted" hidden></p>
+  <progress id="model-progress" max="1" value="0" hidden></progress>
+  <div class="row">
+    <button id="btn-model" class="primary">下载模型</button>
+    <button id="btn-model-stop" hidden>暂停</button>
+    <select id="model-src" aria-label="下载源">
+      <option value="">自动选择下载源</option>
+      <option value="hf">Hugging Face</option>
+      <option value="ms">魔搭 ModelScope</option>
+    </select>
+  </div>
+</section>
+
+<section id="controls">
+  <div class="row">
+    <button id="btn-page" class="primary">检测当前页面</button>
+    <button id="btn-stop" hidden>停止</button>
+  </div>
+  <p id="input-hint" class="hint"></p>
+  <details id="paste">
+    <summary>粘贴文本检测</summary>
+    <textarea id="text" rows="6" placeholder="把要检测的文本粘贴到这里"></textarea>
+    <button id="btn-text">检测这段文本</button>
+  </details>
+  <div class="row opt">
+    <label title="打开后,切换标签页或打开新页面时自动检测,不用再点扩展图标。需要授权扩展读取你打开的网页。"><input type="checkbox" id="opt-follow"> 切换页面时自动检测</label>
+  </div>
+  <div class="row opt">
+    <label title="保持侧边栏打开，知乎首页、搜索结果和问题页会在各回答或文章旁显示检测标记。"><input type="checkbox" id="opt-feed" checked> 知乎卡片自动检测</label>
+  </div>
+  <p id="feed-stats" class="hint" hidden></p>
+  <div class="row opt">
+    <label><input type="checkbox" id="opt-hl" checked> 在网页中高亮有 AI 信号的句子</label>
+    <button id="btn-clear" hidden>清除高亮</button>
+  </div>
+  <label class="row opt">分块大小
+    <select id="chunk">
+      <option value="400">约 400 字</option>
+      <option value="800" selected>约 800 字</option>
+      <option value="1600">约 1600 字</option>
+    </select>
+  </label>
+</section>
+
+<p id="status" role="status" aria-live="polite"></p>
+<progress id="progress" max="1" value="0" hidden></progress>
+
+<section id="summary" hidden>
+  <div class="sum-top">
+    <div class="sum-text">
+      <h2 id="sum-title"></h2>
+      <p id="sum-line"></p>
+    </div>
+    <figure id="gauge" aria-hidden="true">
+      <svg viewBox="0 0 64 64" width="72" height="72">
+        <circle class="g-track" cx="32" cy="32" r="26" pathLength="100"/>
+        <circle id="g-weak" class="g-weak" cx="32" cy="32" r="26" pathLength="100" transform="rotate(-90 32 32)"/>
+        <circle id="g-strong" class="g-strong" cx="32" cy="32" r="26" pathLength="100" transform="rotate(-90 32 32)"/>
+        <text id="g-num" x="32" y="37" text-anchor="middle"></text>
+      </svg>
+      <figcaption>AI 信号占比</figcaption>
+    </figure>
+  </div>
+  <p id="sum-meta" class="muted"></p>
+  <p id="sum-doc" class="muted"></p>
+  <p id="sum-scope" class="muted"></p>
+  <p id="sum-hl" class="muted" hidden></p>
+</section>
+
+<ol id="chunks"></ol>
+
+<footer>
+  <details>
+    <summary>怎么读这个结果</summary>
+    <ul>
+      <li>全部计算在本机浏览器完成,页面文本不会上传。</li>
+      <li id="foot-net"></li>
+      <li id="foot-thr"></li>
+      <li>圆环和工具栏图标上的百分比,是有 AI 信号的句子占已检测文字的比例,不等于"这篇文章有百分之多少是 AI 写的"。</li>
+      <li>"全文分类分数"和"估计 AI 占比"是模型另外两个输出,和句子标记各算各的,可能互相不一致。</li>
+      <li id="foot-train"></li>
+      <li id="foot-chunk"></li>
+      <li id="foot-src"></li>
+      <li>高亮只在你的浏览器里显示,不改动网页内容。点侧边栏里的句子可以在网页中定位。</li>
+      <li>请不要把这里的结果当作指控任何人的依据。</li>
+    </ul>
+    <button id="btn-model-del" hidden>删除已下载的模型</button>
+  </details>
+</footer>
+<script type="module" src="sidepanel.js"></script>
+</body>
+</html>
