@@ -37,7 +37,7 @@ The percentage is the share of checked text covered by flagged sentences. Use th
 - Model downloads can switch between Hugging Face and ModelScope and resume after an interruption. Chrome verifies the files with SHA-256. You can remove the model from the side panel.
 - The toolbar action grants access to the current page. Zhihu badges use permission for `www.zhihu.com`. The extension requests access to other sites when you enable automatic checking on tab switches.
 
-[Privacy policy (Chinese)](PRIVACY.md)
+[Privacy policy (Chinese)](https://sibozhu.github.io/AIText-Detector/privacy/)
 
 ## Build from source
 
