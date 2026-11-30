@@ -47,6 +47,8 @@ If you can show that a piece of writing is human-written, you can ask to add it 
 - The allowlist ships with the extension. The extension also downloads the latest copy from the project website at most once a day. The request does not include the page you are reading, and matching happens locally. Apart from the model and the allowlist, the extension makes no network requests.
 - The toolbar action grants access to the current page. Zhihu badges use permission for `www.zhihu.com`. The extension requests access to other sites when you enable automatic checking on tab switches.
 
+[Privacy policy (Chinese)](https://sibozhu.github.io/AIText-Detector/privacy/)
+
 ## Build from source
 
 Use Node.js 22.12 or newer.
