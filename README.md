@@ -5,13 +5,14 @@
 </div>
 
 <p align="center">
-  <a href="https://github.com/Sibozhu/ZhiHuman/releases/download/v0.7.2/zhihuman-chrome.zip"><strong>下载 Chrome 扩展 v0.7.2</strong></a> ·
+  <a href="https://github.com/Sibozhu/ZhiHuman/releases/download/v0.7.2/zhihuman-chrome.zip"><strong>下载 Chrome 扩展</strong></a> ·
   <a href="https://sibozhu.github.io/ZhiHuman/">项目网站</a> ·
   <a href="https://github.com/Sibozhu/ZhiHuman/releases">版本记录</a> ·
   <a href="README.en.md">English</a>
 </p>
 
 <p align="center">
+  <a href="https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.7.2"><img src="https://img.shields.io/badge/Release-v0.7.2-2ea44f" alt="Chrome 扩展 v0.7.2"></a>
   <img src="https://img.shields.io/badge/Chrome-121%2B-4285F4" alt="Chrome 121 或更新版本">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636" alt="MIT 许可证"></a>
 </p>
