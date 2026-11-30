@@ -121,7 +121,7 @@ function home(index) {
     <article class="principle">
       <h3>误报可以申诉</h3>
       <span class="stamp" aria-hidden="true">已核验</span>
-      <p>有证据表明是人写的内容，可以收进<a href="allowlist/">核验名单</a>，扩展会显示「已核验」。目前收录 ${index.count} 条。</p>
+      <p>有证据表明是人写的内容，可以收进<a href="allowlist/">核验名单</a>。从源码构建的扩展会显示「已核验」。目前收录 ${index.count} 条。</p>
     </article>
   </div>
 </section>
@@ -142,7 +142,7 @@ function home(index) {
     <h2>百分比不是“有多少是 AI 写的”</h2>
     <div class="note">
       <p>标记上的百分比，是<strong>有 AI 信号的句子占已检测文字的比例</strong>。模型既会漏报，也会误报，在知乎以外的文体上准确率没有经过验证。</p>
-      <p>扩展只在两种情况下联网：首次下载模型；每天最多下载一次公开的核验名单，请求里不包含你在看的网页。</p>
+      <p>扩展首次使用时联网下载模型。源码版每日最多同步一次公开核验名单，匹配在本机完成。打开预填申请表时，GitHub 会收到检测页的网址和标题。</p>
     </div>
   </div>
 </section>`,
@@ -189,12 +189,12 @@ function allowlistPage(items, index) {
   const options = Object.entries(TYPE_LABEL).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
   return page({
     path: "allowlist/", title: "核验名单 · 人乎（ZhiHuman）",
-    description: "经过人工核验、有证据表明是人写的内容、作者和网站。扩展遇到它们会显示「已核验」。",
+    description: "经过人工核验、有证据表明是人写的内容、作者和网站。从源码构建的扩展遇到它们会显示「已核验」。",
     body: `
 <section class="wrap page-head">
   <p class="kicker rise" style="--i:0">公开档案</p>
   <h1 class="rise" style="--i:1">核验名单</h1>
-  <p class="lead rise" style="--i:2">这些内容有证据表明是人写的。扩展遇到它们会显示「已核验」，不再运行检测。作者和网站类的记录只覆盖核验日期及以前发布的内容。</p>
+  <p class="lead rise" style="--i:2">这些内容有证据表明是人写的。从源码构建的扩展遇到它们会显示「已核验」，不再运行检测。作者和网站类的记录只覆盖核验日期及以前发布的内容。</p>
   <div class="stats rise" style="--i:3">
     <div class="stat"><b>${index.count}</b><span>条生效</span></div>
 ${revoked ? `    <div class="stat"><b>${revoked}</b><span>条已撤销</span></div>` : ""}
@@ -233,7 +233,7 @@ function submitPage() {
   <article class="path primary rise" style="--i:3">
     <span class="tag">推荐 · 不需要会用 Git</span>
     <h2>填申请表</h2>
-    <p>填好网址和证据，维护者审核后代你添加。在扩展侧边栏的检测结果下方点「认为是误报？申请核验」，会自动填好网址和标题。</p>
+    <p>填好网址和证据，维护者审核后代你添加。在源码版侧边栏的检测结果下方点「认为是误报？申请核验」，会自动填好网址和标题。</p>
     <div>${ext(ISSUE, `打开申请表 ${arrow}`, "btn primary")}</div>
   </article>
   <article class="path rise" style="--i:4">
@@ -277,7 +277,7 @@ function submitPage() {
     <li><span>提交申请表或 Pull Request。</span></li>
     <li><span>自动检查格式、重复记录和身份证明。</span></li>
     <li><span>维护者核对证据，合并即生效。</span></li>
-    <li><span>网站自动更新。扩展最晚一天内拿到新名单，下一个版本也会把它打包进去。</span></li>
+    <li><span>网站发布新名单后，包含核验功能的源码版扩展会在下次同步时读取它。</span></li>
   </ol>
   <p>如果发现某条记录有问题，任何人都可以提 Pull Request 撤销它。撤销的记录保留在名单里，并标明原因。</p>
   <p class="fine">核验只说明“有证据表明这篇是人写的”，不代表对内容质量或观点的认可。</p>

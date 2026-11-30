@@ -21,7 +21,7 @@
 
 <section class="wrap hero">
   <div>
-    <p class="kicker rise" style="--i:0">Chrome 扩展 · 本机推理 · v0.7.1</p>
+    <p class="kicker rise" style="--i:0">Chrome 扩展 · 本机推理 · v0.7.2</p>
     <h1 class="rise" style="--i:1">在 Chrome 本地查看网页文字的 AI 写作信号</h1>
     <p class="lead rise" style="--i:2">按句标出正文里有 AI 写作信号的地方，并在知乎首页、搜索结果和问题页里逐条标记。模型在你的浏览器里运行，网页内容不会上传。</p>
     <div class="cta rise" style="--i:3">
@@ -69,7 +69,7 @@
     <article class="principle">
       <h3>误报可以申诉</h3>
       <span class="stamp" aria-hidden="true">已核验</span>
-      <p>有证据表明是人写的内容，可以收进<a href="allowlist/">核验名单</a>，扩展会显示「已核验」。目前收录 0 条。</p>
+      <p>有证据表明是人写的内容，可以收进<a href="allowlist/">核验名单</a>。从源码构建的扩展会显示「已核验」。目前收录 0 条。</p>
     </article>
   </div>
 </section>
@@ -90,7 +90,7 @@
     <h2>百分比不是“有多少是 AI 写的”</h2>
     <div class="note">
       <p>标记上的百分比，是<strong>有 AI 信号的句子占已检测文字的比例</strong>。模型既会漏报，也会误报，在知乎以外的文体上准确率没有经过验证。</p>
-      <p>扩展只在两种情况下联网：首次下载模型；每天最多下载一次公开的核验名单，请求里不包含你在看的网页。</p>
+      <p>扩展首次使用时联网下载模型。源码版每日最多同步一次公开核验名单，匹配在本机完成。打开预填申请表时，GitHub 会收到检测页的网址和标题。</p>
     </div>
   </div>
 </section>
