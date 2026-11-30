@@ -65,7 +65,7 @@ npm run build
 npm test
 ```
 
-`npm run build` 生成可加载的 `dist/`，核验名单 `allowlist/entries/` 会编进侧边栏。`npm run site` 在 `_site/` 生成项目网站，合并到 `main` 后由 GitHub Actions 发布到 GitHub Pages。`npm test` 检查核验名单的格式与匹配，在 Chrome 中验证问题页逐条检测和滚动加载，并运行哈希与数值转换测试。维护者可运行 `python3 scripts/package.py`，把正式构建打包为 `release/ai-text-detector-chrome.zip`。
+`npm run build` 生成可加载的 `dist/`，核验名单 `allowlist/entries/` 会编进侧边栏。`npm run site` 在 `_site/` 生成预览。网站从 `main` 的 `docs/` 发布。更新网站或核验名单时，维护者运行 `npm run site:docs` 并将生成的文件纳入 PR，合并后 GitHub Pages 会发布。`npm test` 检查核验名单的格式与匹配，在 Chrome 中验证问题页逐条检测和滚动加载，并运行哈希与数值转换测试。维护者可运行 `python3 scripts/package.py`，把正式构建打包为 `release/ai-text-detector-chrome.zip`。
 
 遇到问题时，请附 Chrome 版本、扩展版本和复现步骤。 [提交 Issue](https://github.com/Sibozhu/AIText-Detector/issues/new)
 
