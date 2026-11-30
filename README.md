@@ -5,14 +5,13 @@
 </div>
 
 <p align="center">
-  <a href="https://github.com/Sibozhu/ZhiHuman/releases/latest/download/ai-text-detector-chrome.zip"><strong>下载 Chrome 扩展</strong></a> ·
+  <a href="https://github.com/Sibozhu/ZhiHuman/releases/download/v0.7.2/zhihuman-chrome.zip"><strong>下载 Chrome 扩展 v0.7.2</strong></a> ·
   <a href="https://sibozhu.github.io/ZhiHuman/">项目网站</a> ·
   <a href="https://github.com/Sibozhu/ZhiHuman/releases">版本记录</a> ·
   <a href="README.en.md">English</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Sibozhu/ZhiHuman/releases/latest"><img src="https://img.shields.io/github/v/release/Sibozhu/ZhiHuman?label=Release" alt="最新版本"></a>
   <img src="https://img.shields.io/badge/Chrome-121%2B-4285F4" alt="Chrome 121 或更新版本">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636" alt="MIT 许可证"></a>
 </p>
@@ -23,7 +22,7 @@
 
 ## 快速开始
 
-1. 用 Chrome 121 或更新版本，下载并解压 [最新安装包](https://github.com/Sibozhu/ZhiHuman/releases/latest/download/ai-text-detector-chrome.zip)。
+1. 用 Chrome 121 或更新版本，下载并解压 [v0.7.2 安装包](https://github.com/Sibozhu/ZhiHuman/releases/download/v0.7.2/zhihuman-chrome.zip)。
 2. 打开 `chrome://extensions`，开启**开发者模式**，点击**加载已解压的扩展程序**，选择解压后的 `dist/`。
 3. 点击工具栏中的扩展图标打开侧边栏，再点击**下载模型**。首次下载约 1.27 GB，转换后约占用 653 MB 浏览器存储。
 4. 打开文章后点击**检测当前页面**。也可以选中文字，或把文本粘贴到侧边栏。扩展会标出检测到 AI 写作信号的句子。
@@ -65,7 +64,7 @@ npm run build
 npm test
 ```
 
-`npm run build` 生成可加载的 `dist/`，核验名单 `allowlist/entries/` 会编进侧边栏。`npm run site` 在 `_site/` 生成预览。网站从 `main` 的 `docs/` 发布。更新网站或核验名单时，维护者运行 `npm run site:docs` 并将生成的文件纳入 PR，合并后 GitHub Pages 会发布。`npm test` 检查核验名单的格式与匹配，在 Chrome 中验证问题页逐条检测和滚动加载，并运行哈希与数值转换测试。维护者可运行 `python3 scripts/package.py`，把正式构建打包为 `release/ai-text-detector-chrome.zip`。
+`npm run build` 生成可加载的 `dist/`，核验名单 `allowlist/entries/` 会编进侧边栏。`npm run site` 在 `_site/` 生成预览。网站从 `main` 的 `docs/` 发布。更新网站或核验名单时，维护者运行 `npm run site:docs` 并将生成的文件纳入 PR，合并后 GitHub Pages 会发布。`npm test` 检查核验名单的格式与匹配，在 Chrome 中验证问题页逐条检测和滚动加载，并运行哈希与数值转换测试。维护者可运行 `python3 scripts/package.py`，把正式构建打包为 `release/zhihuman-chrome.zip`。
 
 遇到问题时，请附 Chrome 版本、扩展版本和复现步骤。 [提交 Issue](https://github.com/Sibozhu/ZhiHuman/issues/new)
 

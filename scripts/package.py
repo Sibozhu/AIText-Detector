@@ -21,7 +21,7 @@ if {file.name for file in (dist / "models").iterdir()} != model_assets:
 
 out = root / "release"
 out.mkdir(exist_ok=True)
-target = out / "ai-text-detector-chrome.zip"
+target = out / "zhihuman-chrome.zip"
 with NamedTemporaryFile(dir=out, suffix=".zip", delete=False) as handle:
     partial = Path(handle.name)
 try:
