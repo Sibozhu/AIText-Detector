@@ -187,6 +187,9 @@ await test("the website builds with the allowlist and the privacy policy", async
     const home = readFileSync(join(out, "index.html"), "utf8");
     assert.ok(home.includes('<a href="./privacy/">隐私政策</a>'));
     assert.ok(home.includes('id="other-installs"'));
+    assert.ok(home.includes('src="assets/zhihu-hero.jpg"'));
+    assert.ok(home.includes('href="assets/zhihu-question.png"'));
+    assert.deepEqual(readFileSync(join(out, "assets", "zhihu-hero.jpg")), readFileSync(join(ROOT, "docs", "zhihu-hero.jpg")));
     for (const channel of ["chrome", "tampermonkey", "dsh"]) {
       assert.ok(home.includes(`href="install/${channel}/"`));
       const guide = readFileSync(join(out, "install", channel, "index.html"), "utf8");
