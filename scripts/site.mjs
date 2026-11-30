@@ -21,6 +21,7 @@ const BASE = process.env.SITE_BASE || `/${REPO.split("/")[1]}/`;
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const ext = (href, text, cls = "") => `<a${cls ? ` class="${cls}"` : ""} href="${esc(href)}" target="_blank" rel="noopener">${text}</a>`;
+const arrow = '<span class="arrow" aria-hidden="true">→</span>';
 
 const NAV = [["", "首页"], ["allowlist/", "核验名单"], ["submit/", "申请核验"]];
 function page({ path, title, description, body, scripts = "", up = path.split("/").filter(Boolean).length ? "../" : "./" }) {
@@ -32,6 +33,8 @@ function page({ path, title, description, body, scripts = "", up = path.split("/
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
 <meta name="description" content="${esc(description)}">
+<meta name="theme-color" content="#f4efe4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#10141b" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="${up}assets/icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="${up}assets/site.css">
 </head>
@@ -39,7 +42,7 @@ function page({ path, title, description, body, scripts = "", up = path.split("/
 <header class="top">
   <div class="wrap top-in">
     <a class="brand" href="${up}"><img src="${up}assets/icon.svg" width="28" height="28" alt=""><span>AIText-Detector</span></a>
-    <nav aria-label="网站导航">${nav}${ext(GH, "GitHub")}</nav>
+    <nav aria-label="网站导航">${nav}${ext(GH, "GitHub", "gh")}</nav>
   </div>
 </header>
 <main>
@@ -47,8 +50,9 @@ ${body}
 </main>
 <footer class="bottom">
   <div class="wrap">
-    <p>检测结果只能作为阅读参考，请不要把它当作指控任何人的依据。</p>
-    <p>${ext(GH, "源码")} · ${ext(`${GH}/releases`, "版本记录")} · ${ext(`${GH}/issues`, "问题反馈")} · ${ext(`${GH}/blob/main/LICENSE`, "MIT 许可证")}</p>
+    <p class="pull">检测结果只是阅读参考。<span class="hl">请不要把它当作指控任何人的依据。</span></p>
+    <p class="links">${ext(GH, "源码")}${ext(`${GH}/releases`, "版本记录")}${ext(`${GH}/issues`, "问题反馈")}${ext(`${GH}/blob/main/LICENSE`, "MIT 许可证")}</p>
+    <p class="fine">这个网站不加载任何第三方资源，也不统计访问。</p>
   </div>
 </footer>
 ${scripts}
@@ -58,49 +62,91 @@ ${scripts}
 }
 
 // ---- home ----
+// The specimen paragraph is original text written for this page.
+const SPECIMEN = `<figure class="specimen rise" style="--i:3" aria-label="示例：扩展把一段知乎回答里有 AI 信号的句子标了出来">
+    <div class="spec-head">
+      <span class="spec-src">zhihu.com · 回答示例</span>
+      <span class="badge" aria-hidden="true"><span class="bar"><i class="w"></i><i class="s"></i></span>48% AI</span>
+    </div>
+    <p class="spec-body">周末去了一趟社区图书馆，门口的楼层图换成了手绘版，比原来好认多了。<mark class="weak" data-score="0.71" style="--d:.9s">此外，图书馆还应定期收集读者反馈，对容易走错的区域优先调整。</mark>我在二楼找了半天旧期刊，最后是一位志愿者阿姨带我过去的。<mark class="strong" data-score="0.94" style="--d:1.6s">通过逐步落实这些措施，既能降低新读者的学习成本，也能让志愿者把时间留给更需要帮助的人。</mark></p>
+    <figcaption class="spec-legend"><span><i class="k-weak"></i>弱信号</span><span><i class="k-strong"></i>强信号</span><span>有 AI 信号不等于确定是 AI 写的</span></figcaption>
+  </figure>`;
+
 function home(index) {
   return page({
     path: "", title: "AIText-Detector · 在 Chrome 本地查看网页文字的 AI 写作信号",
     description: "Chrome 扩展：在浏览器本地运行模型，按句标出网页正文里的 AI 写作信号，在知乎列表和问题页逐条标记。",
     body: `
-<section class="hero wrap">
-  <h1>在 Chrome 本地查看网页文字的 AI 写作信号</h1>
-  <p class="lead">按句标出正文里有 AI 写作信号的地方，并在知乎首页、搜索结果和问题页里逐条标记。模型在你的浏览器里运行，网页内容不会上传。</p>
-  <div class="cta">
-    <a class="btn primary" href="${esc(ZIP)}">下载 Chrome 扩展 v${esc(version)}</a>
-    ${ext(GH, "在 GitHub 查看源码", "btn")}
+<section class="wrap hero">
+  <div>
+    <p class="kicker rise" style="--i:0">Chrome 扩展 · 本机推理 · v${esc(version)}</p>
+    <h1 class="rise" style="--i:1">在 Chrome 本地查看网页文字的 <span class="hl">AI 写作信号</span></h1>
+    <p class="lead rise" style="--i:2">按句标出正文里有 AI 写作信号的地方，并在知乎首页、搜索结果和问题页里逐条标记。模型在你的浏览器里运行，网页内容不会上传。</p>
+    <div class="cta rise" style="--i:3">
+      <a class="btn primary" href="${esc(ZIP)}">下载 Chrome 扩展 ${arrow}</a>
+      ${ext(GH, "在 GitHub 查看源码", "btn")}
+    </div>
+    <p class="fine rise" style="--i:4">需要 Chrome 121 或更新版本。首次使用时下载模型，约 1.27 GB。</p>
   </div>
-  <p class="fine">需要 Chrome 121 或更新版本。首次使用时下载模型，约 1.27 GB。</p>
+  ${SPECIMEN}
 </section>
-<figure class="shot wrap">
-  <img src="assets/zhihu-question.png" width="1410" height="986" alt="知乎问题页演示：前两条回答的作者旁有各自的检测结果，短回答显示字数不足">
-  <figcaption>图中的页面和回答是演示样例，标记由 Chrome 中运行的扩展实测生成。</figcaption>
-</figure>
-<section class="wrap grid3">
-  <article class="card">
-    <h2>本机推理</h2>
-    <p>有 WebGPU 时用显卡运行，否则在 CPU 上用 WASM 运行。正文和结果都留在 Chrome 里。</p>
-  </article>
-  <article class="card">
-    <h2>知乎逐条标记</h2>
-    <p>列表页的标记显示在标题旁，问题页的标记显示在每条回答的作者信息旁。滚动加载出的新内容会自动排队检测。</p>
-  </article>
-  <article class="card">
-    <h2>误报可以申诉</h2>
-    <p>能证明是人写的内容，可以申请收进<a href="allowlist/">核验名单</a>。审核通过后，扩展会显示「已核验」，不再显示 AI 信号比例。目前收录 ${index.count} 条。</p>
-  </article>
+
+<section class="wrap section">
+  <div class="section-head">
+    <div>
+      <p class="kicker">01 · 在知乎上</p>
+      <h2>刷知乎时，每条回答旁边都有一个标记</h2>
+    </div>
+    <p class="lead">列表页的标记在标题右侧，问题页的标记在每条回答的作者信息下方。滚动加载出的新回答会自动排队检测，离屏幕中间近的先检测。</p>
+  </div>
+  <figure class="frame">
+    <div class="frame-bar" aria-hidden="true"><i></i><i></i><i></i><span>www.zhihu.com/question/…</span></div>
+    <img src="assets/zhihu-question.png" width="1410" height="986" alt="知乎问题页演示：每条回答的检测标签显示在作者区下方靠右，短回答显示字数不足" loading="lazy">
+    <figcaption>图中的页面和回答是演示样例，标记由 Chrome 中运行的扩展实测生成。</figcaption>
+  </figure>
 </section>
-<section class="wrap prose">
-  <h2>安装</h2>
-  <ol class="steps">
-    <li>下载并解压<a href="${esc(ZIP)}">最新安装包</a>。</li>
-    <li>打开 <code>chrome://extensions</code>，开启<strong>开发者模式</strong>，点<strong>加载已解压的扩展程序</strong>，选择解压出的 <code>dist/</code>。</li>
-    <li>点工具栏里的扩展图标打开侧边栏，点<strong>下载模型</strong>。</li>
-    <li>打开文章，点<strong>检测当前页面</strong>。也可以先选中一段文字，或把文字粘贴到侧边栏里检测。</li>
-  </ol>
-  <h2>怎么读结果</h2>
-  <p>标记上的百分比，表示有 AI 信号的句子占已检测文字的多少，不等于“这篇文章有百分之多少是 AI 写的”。模型既会漏报，也会误报，在知乎以外的文体上准确率没有经过验证。</p>
-  <p>扩展只在两种情况下联网：首次下载模型；每天最多下载一次公开的核验名单，请求里不包含你在看的网页。</p>
+
+<section class="wrap section">
+  <p class="kicker">02 · 三个原则</p>
+  <div class="principles">
+    <article class="principle">
+      <span class="num">I</span>
+      <h3>在你的电脑上算</h3>
+      <p>有 WebGPU 时用显卡运行，否则在 CPU 上用 WASM 运行。正文和结果都留在 Chrome 里。</p>
+    </article>
+    <article class="principle">
+      <span class="num">II</span>
+      <h3>按句子给出依据</h3>
+      <p>不只给一个总分。每个被标记的句子都能在页面上高亮、定位，并看到它的平均分数。</p>
+    </article>
+    <article class="principle">
+      <span class="num">III</span>
+      <h3>误报可以申诉</h3>
+      <span class="stamp" aria-hidden="true">已核验</span>
+      <p>有证据表明是人写的内容，可以收进<a href="allowlist/">核验名单</a>，扩展会显示「已核验」。目前收录 ${index.count} 条。</p>
+    </article>
+  </div>
+</section>
+
+<section class="wrap section split">
+  <div>
+    <p class="kicker">03 · 安装</p>
+    <h2>四步装好</h2>
+    <ol class="steps">
+      <li><span>下载并解压<a href="${esc(ZIP)}">最新安装包</a>。</span></li>
+      <li><span>打开 <code>chrome://extensions</code>，开启<strong>开发者模式</strong>，点<strong>加载已解压的扩展程序</strong>，选择解压出的 <code>dist/</code>。</span></li>
+      <li><span>点工具栏里的扩展图标打开侧边栏，点<strong>下载模型</strong>。</span></li>
+      <li><span>打开文章，点<strong>检测当前页面</strong>。也可以先选中一段文字，或把文字粘贴到侧边栏里检测。</span></li>
+    </ol>
+  </div>
+  <div>
+    <p class="kicker">04 · 怎么读结果</p>
+    <h2>百分比不是“有多少是 AI 写的”</h2>
+    <div class="note">
+      <p>标记上的百分比，是<strong>有 AI 信号的句子占已检测文字的比例</strong>。模型既会漏报，也会误报，在知乎以外的文体上准确率没有经过验证。</p>
+      <p>扩展只在两种情况下联网：首次下载模型；每天最多下载一次公开的核验名单，请求里不包含你在看的网页。</p>
+    </div>
+  </div>
 </section>`,
   });
 }
@@ -124,12 +170,13 @@ function entryCard(e) {
       ? ext(new URL("/.well-known/aitext-detector.txt", targetUrl(e)).href, "站点 .well-known 文件")
       : ext(e.ownership.proof_url, "作者主页上的验证文字")] : null,
     ["提交", `${ext(`https://github.com/${e.submitted_by}`, esc(e.submitted_by))} · ${esc(e.submitted_at)}`],
-    e.revoked ? ["已撤销", `${esc(e.revoked.date)}：${esc(e.revoked.reason)}`] : null,
+    e.revoked ? ["撤销原因", `${esc(e.revoked.date)}：${esc(e.revoked.reason)}`] : null,
     e.note ? ["备注", esc(e.note)] : null,
   ].filter(Boolean);
   return `<li class="entry" id="${esc(e.id)}" data-type="${esc(e.type)}" data-scope="${scope}"${e.revoked ? " data-revoked" : ""} data-search="${esc(search)}">
+  <span class="stamp${e.revoked ? " void" : ""}" aria-hidden="true">${e.revoked ? "已撤销" : "已核验"}</span>
   <div class="entry-head">
-    <span class="tag" data-scope="${scope}">${esc(TYPE_LABEL[e.type] ?? e.type)}</span>${e.revoked ? '<span class="tag" data-revoked>已撤销</span>' : ""}
+    <span class="type">${esc(TYPE_LABEL[e.type] ?? e.type)}</span>
     <a class="anchor" href="#${esc(e.id)}" aria-label="这条记录的链接">#${esc(e.id)}</a>
   </div>
   <h3>${ext(targetUrl(e), esc(e.title))}</h3>
@@ -147,10 +194,16 @@ function allowlistPage(items, index) {
     description: "经过人工核验、有证据表明是人写的内容、作者和网站。扩展遇到它们会显示「已核验」。",
     body: `
 <section class="wrap page-head">
-  <h1>核验名单</h1>
-  <p class="lead">这些内容有证据表明是人写的。扩展遇到它们会显示「已核验」，不再运行检测。作者和网站类的记录只覆盖核验日期及以前发布的内容。</p>
-  <p class="stats">生效 <strong>${index.count}</strong> 条${revoked ? ` · 已撤销 ${revoked} 条` : ""}${index.updated ? ` · 最近更新 ${esc(index.updated)}` : ""} · <a href="../allowlist.json">下载 JSON</a></p>
-  <p><a class="btn primary" href="../submit/">申请核验</a></p>
+  <p class="kicker rise" style="--i:0">Allowlist · 公开档案</p>
+  <h1 class="rise" style="--i:1">核验名单</h1>
+  <p class="lead rise" style="--i:2">这些内容有证据表明是人写的。扩展遇到它们会显示「已核验」，不再运行检测。作者和网站类的记录只覆盖核验日期及以前发布的内容。</p>
+  <div class="stats rise" style="--i:3">
+    <div class="stat"><b>${index.count}</b><span>条生效</span></div>
+    ${revoked ? `<div class="stat"><b>${revoked}</b><span>条已撤销</span></div>` : ""}
+    <div class="stat"><b>${esc(index.updated ?? "—")}</b><span>最近更新</span></div>
+    <div class="stat"><b>JSON</b><a href="../allowlist.json">下载名单</a></div>
+  </div>
+  <div class="cta rise" style="--i:4"><a class="btn primary" href="../submit/">申请核验 ${arrow}</a></div>
 </section>
 <section class="wrap">
   ${entries.length ? `<form class="filter" role="search" onsubmit="return false">
@@ -161,7 +214,7 @@ function allowlistPage(items, index) {
   </form>
   <p id="shown" class="fine" aria-live="polite"></p>
   <ol class="entries">${entries.map(entryCard).join("\n")}</ol>
-  <p id="none" class="empty" hidden>没有符合条件的记录。</p>` : `<p class="empty">名单里还没有记录。如果你的文章被误判，<a href="../submit/">可以申请核验</a>。</p>`}
+  <p id="none" class="empty" hidden>没有符合条件的记录。</p>` : `<div class="empty"><span class="stamp" aria-hidden="true">已核验</span><p>名单里还没有记录。如果你的文章被误判，<a href="../submit/">可以申请核验</a>。</p></div>`}
 </section>`,
     scripts: entries.length ? '<script src="../assets/allowlist.js"></script>' : "",
   });
@@ -174,23 +227,26 @@ function submitPage() {
     description: "文章被误判为 AI 写作？提交证据，审核通过后收进核验名单。",
     body: `
 <section class="wrap page-head">
-  <h1>申请核验</h1>
-  <p class="lead">如果你能证明某篇内容是人写的，可以申请收进核验名单。名单和每条申请都在 GitHub 上公开，任何人都可以查看和核对。</p>
+  <p class="kicker rise" style="--i:0">Appeal · 误报申诉</p>
+  <h1 class="rise" style="--i:1">被误判了？<br>把证据交上来。</h1>
+  <p class="lead rise" style="--i:2">如果你能证明某篇内容是人写的，可以申请收进核验名单。名单和每条申请都在 GitHub 上公开，任何人都可以查看和核对。</p>
 </section>
-<section class="wrap grid2">
-  <article class="card">
+<section class="wrap paths">
+  <article class="path primary rise" style="--i:3">
+    <span class="tag">推荐 · 不需要 Git</span>
     <h2>填申请表</h2>
-    <p>不需要会用 Git。填好网址和证据，维护者审核后代你添加。在扩展侧边栏的检测结果下方点「认为是误报？申请核验」，会自动填好网址和标题。</p>
-    <p>${ext(ISSUE, "打开申请表", "btn primary")}</p>
+    <p>填好网址和证据，维护者审核后代你添加。在扩展侧边栏的检测结果下方点「认为是误报？申请核验」，会自动填好网址和标题。</p>
+    <div>${ext(ISSUE, `打开申请表 ${arrow}`, "btn primary")}</div>
   </article>
-  <article class="card">
+  <article class="path rise" style="--i:4">
+    <span class="tag">会用 Git</span>
     <h2>提交 Pull Request</h2>
     <p>在 <code>allowlist/entries/</code> 里新建一个 JSON 文件。PR 上的自动检查会核对格式、重复记录和身份证明。</p>
-    <p>${ext(`${GH}/blob/main/allowlist/README.md`, "查看文件格式", "btn")}</p>
+    <div>${ext(`${GH}/blob/main/allowlist/README.md`, `查看文件格式 ${arrow}`, "btn")}</div>
   </article>
 </section>
 <section class="wrap prose">
-  <h2>可以申请哪些内容</h2>
+  <h2><span class="n">01</span>可以申请哪些内容</h2>
   <div class="table">
   <table>
     <thead><tr><th>类型</th><th>范围</th><th>谁可以申请</th></tr></thead>
@@ -202,25 +258,28 @@ function submitPage() {
   </table>
   </div>
   <p>作者和网站类的记录不覆盖之后发布的内容：那些内容照常检测，标记上会附带说明“作者已核验”。</p>
-  <h2>什么证据有用</h2>
+
+  <h2><span class="n">02</span>什么证据有用</h2>
   <ul>
     <li><strong>发布时间早于大语言模型普及：</strong>2022 年 11 月 30 日（ChatGPT 发布）以前的存档快照，比如 ${ext("https://web.archive.org/", "Wayback Machine")}。</li>
     <li><strong>写作过程记录：</strong>草稿的版本历史、仓库提交记录、手稿照片。</li>
     <li><strong>作者本人申请：</strong>按下面的方法证明你就是作者。</li>
   </ul>
   <p>证据要能让陌生人自己核对。只说“这是我自己写的”不算证据。</p>
-  <h2>证明身份</h2>
+
+  <h2><span class="n">03</span>证明身份</h2>
   <p>申请作者或网站类记录时需要证明身份，两种方式任选一种：</p>
   <ul>
     <li><strong>自己的域名：</strong>放一个 <code>/.well-known/aitext-detector.txt</code> 文件，里面写一行 <code>github: 你的GitHub用户名</code>。自动检查会读取这个文件。</li>
     <li><strong>个人主页：</strong>在知乎个人简介或博客的“关于”页上写 <code>aitext-detector:你的GitHub用户名</code>。由维护者人工确认，合并后可以删掉。</li>
   </ul>
-  <h2>审核流程</h2>
+
+  <h2><span class="n">04</span>审核流程</h2>
   <ol class="steps">
-    <li>提交申请表或 Pull Request。</li>
-    <li>自动检查格式、重复记录和身份证明。</li>
-    <li>维护者核对证据，合并即生效。</li>
-    <li>网站自动更新。扩展最晚一天内拿到新名单，下一个版本也会把它打包进去。</li>
+    <li><span>提交申请表或 Pull Request。</span></li>
+    <li><span>自动检查格式、重复记录和身份证明。</span></li>
+    <li><span>维护者核对证据，合并即生效。</span></li>
+    <li><span>网站自动更新。扩展最晚一天内拿到新名单，下一个版本也会把它打包进去。</span></li>
   </ol>
   <p>如果发现某条记录有问题，任何人都可以提 Pull Request 撤销它。撤销的记录保留在名单里，并标明原因。</p>
   <p class="fine">核验只说明“有证据表明这篇是人写的”，不代表对内容质量或观点的认可。</p>
@@ -231,7 +290,8 @@ function submitPage() {
 function notFound() {
   return page({ path: "404", up: BASE, title: "找不到页面 · AIText-Detector", description: "找不到页面", body: `
 <section class="wrap page-head">
-  <h1>找不到这个页面</h1>
+  <p class="kicker">404</p>
+  <h1>这一页<span class="hl">找不到</span>了</h1>
   <p class="lead">链接可能已经失效。可以回到<a href="${BASE}">首页</a>，或者查看<a href="${BASE}allowlist/">核验名单</a>。</p>
 </section>` });
 }
