@@ -110,7 +110,7 @@ function home() {
     <p class="lead">列表页的标记在标题右侧，问题页的标记在回答的作者信息下方。滚动时会检测新加载的回答。</p>
   </div>
   <figure class="frame">
-    <img src="assets/zhihu-hero.jpg" width="1600" height="1000" alt="人乎在知乎的检测演示，三条样例回答分别显示标记，短回答显示字数不足" loading="lazy">
+    <img class="demo" src="assets/zhihu-hero.jpg" width="1600" height="1000" alt="人乎在知乎的检测演示，三条样例回答分别显示标记，短回答显示字数不足" loading="lazy">
     <figcaption>图中的回答是演示样例，检测标记来自 Chrome 扩展实测。<a href="assets/zhihu-question.png">查看完整截图</a></figcaption>
   </figure>
 </section>
@@ -122,7 +122,7 @@ function home() {
   </div>
   <div>
     <h2>内容被误报了？</h2>
-    <p>有写作记录等可核对的证据时，可以<a href="submit/">申请加入白名单</a>。支持白名单的版本会把审核通过的内容标为「已核验」。</p>
+    <p>有写作记录等可核对的证据时，可以<a href="submit/">申请加入白名单</a>。审核通过的内容会标为「已核验」。</p>
     <a href="allowlist/">查看白名单</a>
   </div>
 </section>`,
@@ -281,12 +281,12 @@ function allowlistPage(items, index) {
   const options = Object.entries(TYPE_LABEL).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
   return page({
     path: "allowlist/", title: "白名单 · 人乎（ZhiHuman）",
-    description: "经过人工核验、有证据表明是人写的内容、作者和网站。从源码构建的扩展遇到它们会显示「已核验」。",
+    description: "经过人工核验、有证据表明是人写的内容、作者和网站。扩展遇到它们会显示「已核验」。",
     body: `
 <section class="wrap page-head">
   <p class="kicker rise" style="--i:0">公开档案</p>
   <h1 class="rise" style="--i:1">白名单</h1>
-  <p class="lead rise" style="--i:2">这些内容有证据表明是人写的。从源码构建的 Chrome 扩展和油猴版会把白名单中的内容标为「已核验」。作者和网站类的记录只覆盖核验日期及以前发布的内容。</p>
+  <p class="lead rise" style="--i:2">这些内容有证据表明是人写的。Chrome 扩展和油猴版会把白名单中的内容标为「已核验」。作者和网站类的记录只覆盖核验日期及以前发布的内容。</p>
   <div class="stats rise" style="--i:3">
     <div class="stat"><b>${index.count}</b><span>条生效</span></div>
 ${revoked ? `    <div class="stat"><b>${revoked}</b><span>条已撤销</span></div>` : ""}
@@ -325,7 +325,7 @@ function submitPage() {
   <article class="path primary rise" style="--i:3">
     <span class="tag">推荐 · 不需要会用 Git</span>
     <h2>填申请表</h2>
-    <p>填好网址和证据，维护者审核后代你添加。从源码构建的 Chrome 扩展可以直接打开预填了网址和标题的申请表。</p>
+    <p>填好网址和证据，维护者审核后代你添加。在 Chrome 扩展的检测结果下方，可以直接打开预填了网址和标题的申请表。</p>
     <div>${ext(ISSUE, `打开申请表 ${arrow}`, "btn primary")}</div>
   </article>
   <article class="path rise" style="--i:4">
@@ -369,7 +369,7 @@ function submitPage() {
     <li><span>提交申请表或 Pull Request。</span></li>
     <li><span>自动检查格式、重复记录和身份证明。</span></li>
     <li><span>维护者核对证据，合并即生效。</span></li>
-    <li><span>网站发布新名单后，包含核验功能的源码版扩展会在下次同步时读取它。</span></li>
+    <li><span>网站发布新名单后，扩展会在下次同步时读取它。</span></li>
   </ol>
   <p>如果发现某条记录有问题，任何人都可以提 Pull Request 撤销它。撤销的记录保留在名单里，并标明原因。</p>
   <p class="fine">核验只说明“有证据表明这篇是人写的”，不代表对内容质量或观点的认可。</p>
@@ -386,6 +386,21 @@ function notFound() {
 </section>` });
 }
 
+// The policy text lives in site/privacy.html; the Chrome Web Store listing links to /privacy/.
+function privacyPage() {
+  return page({
+    path: "privacy/", title: "隐私政策 · 人乎（ZhiHuman）",
+    description: "人乎（ZhiHuman）处理哪些数据、保存在哪里、会连接哪些外部服务。",
+    body: `
+<section class="wrap page-head guide-head">
+  <h1>隐私政策</h1>
+</section>
+<section class="wrap prose guide-body policy">
+${readFileSync(join(ROOT, "site", "privacy.html"), "utf8")}
+</section>`,
+  });
+}
+
 export function buildSite(out) {
   const items = loadEntries();
   const problems = validateAll(items);
@@ -400,6 +415,7 @@ export function buildSite(out) {
   writeFileSync(join(out, "install/dsh/index.html"), dshGuide());
   writeFileSync(join(out, "allowlist", "index.html"), allowlistPage(items, index));
   writeFileSync(join(out, "submit", "index.html"), submitPage());
+  writeFileSync(join(out, "privacy", "index.html"), privacyPage());
   writeFileSync(join(out, "404.html"), notFound());
   writeFileSync(join(out, "allowlist.json"), JSON.stringify(index));
   copyFileSync(join(ROOT, "allowlist", "schema.json"), join(out, "allowlist", "schema.json"));
@@ -410,7 +426,6 @@ export function buildSite(out) {
   copyFileSync(join(DOCS, "zhihu-question.png"), join(out, "assets", "zhihu-question.png"));
   copyFileSync(join(DOCS, "zhihu-hero.jpg"), join(out, "assets", "zhihu-hero.jpg"));
   if (!publishingDocs) {
-    copyFileSync(join(DOCS, "privacy", "index.html"), join(out, "privacy", "index.html"));
     for (const path of ["detector", "downloads"]) {
       if (existsSync(join(DOCS, path))) cpSync(join(DOCS, path), join(out, path), { recursive: true });
     }
