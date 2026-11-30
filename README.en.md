@@ -5,7 +5,7 @@
 </div>
 
 <p align="center">
-  <a href="https://github.com/Sibozhu/ZhiHuman/releases/latest/download/ai-text-detector-chrome.zip"><strong>Download the Chrome extension</strong></a> ·
+  <a href="https://github.com/Sibozhu/ZhiHuman/releases/download/v0.7.2/zhihuman-chrome.zip"><strong>Download the Chrome extension v0.7.2</strong></a> ·
   <a href="https://sibozhu.github.io/ZhiHuman/">Website</a> ·
   <a href="https://github.com/Sibozhu/ZhiHuman/releases">Release notes</a> ·
   <a href="README.md">简体中文</a>
@@ -17,7 +17,7 @@
 
 ## Quick start
 
-1. In Chrome 121 or newer, download and extract the [latest ZIP](https://github.com/Sibozhu/ZhiHuman/releases/latest/download/ai-text-detector-chrome.zip).
+1. In Chrome 121 or newer, download and extract the [v0.7.2 ZIP](https://github.com/Sibozhu/ZhiHuman/releases/download/v0.7.2/zhihuman-chrome.zip).
 2. Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select the extracted `dist/` folder.
 3. Open the extension's side panel from the toolbar and select **下载模型** (Download model). The first download is about 1.27 GB. The converted model uses about 653 MB of browser storage.
 4. Open an article and select **检测当前页面** (Check this page). You can also select part of a page or paste text in the panel. The extension highlights sentences with AI-writing signals. The current interface is in Chinese.
@@ -59,7 +59,7 @@ npm run build
 npm test
 ```
 
-The build produces an unpacked extension in `dist/` and compiles the allowlist in `allowlist/entries/` into the side panel. `npm run site` builds the preview into `_site/`. GitHub Pages publishes from `docs/` on `main`. For website or allowlist updates, a maintainer runs `npm run site:docs` and includes the generated files in the pull request before merging. The tests cover the allowlist, question-page badges, scroll loading, hashing, and numeric conversion. To package a production build, run `python3 scripts/package.py` to create `release/ai-text-detector-chrome.zip`.
+The build produces an unpacked extension in `dist/` and compiles the allowlist in `allowlist/entries/` into the side panel. `npm run site` builds the preview into `_site/`. GitHub Pages publishes from `docs/` on `main`. For website or allowlist updates, a maintainer runs `npm run site:docs` and includes the generated files in the pull request before merging. The tests cover the allowlist, question-page badges, scroll loading, hashing, and numeric conversion. To package a production build, run `python3 scripts/package.py` to create `release/zhihuman-chrome.zip`.
 
 Include your Chrome version, extension version, and steps to reproduce when reporting a bug. [Open an issue](https://github.com/Sibozhu/ZhiHuman/issues/new)
 

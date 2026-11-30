@@ -14,9 +14,9 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DOCS = join(ROOT, "docs");
 const REPO = process.env.REPO || "Sibozhu/ZhiHuman";
 const GH = `https://github.com/${REPO}`;
-const ZIP = `${GH}/releases/latest/download/ai-text-detector-chrome.zip`;
-const ISSUE = `${GH}/issues/new?template=allowlist.yml`;
 const { version } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
+const ZIP = `${GH}/releases/download/v${version}/zhihuman-chrome.zip`;
+const ISSUE = `${GH}/issues/new?template=allowlist.yml`;
 // Where the site is served from. Only the 404 page needs it: GitHub Pages serves it at any depth.
 const BASE = process.env.SITE_BASE || `/${REPO.split("/")[1]}/`;
 
