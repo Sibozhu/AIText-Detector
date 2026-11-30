@@ -11,6 +11,7 @@ import { buildIndex, loadEntries, validateAll } from "./allowlist.mjs";
 import { CONTENT_TYPES, REASON_LABEL, TYPE_LABEL } from "../src/allowlist.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const DOCS = join(ROOT, "docs");
 const REPO = process.env.REPO || "Sibozhu/AIText-Detector";
 const GH = `https://github.com/${REPO}`;
 const ZIP = `${GH}/releases/latest/download/ai-text-detector-chrome.zip`;
@@ -196,7 +197,7 @@ function allowlistPage(items, index) {
   <p class="lead rise" style="--i:2">这些内容有证据表明是人写的。扩展遇到它们会显示「已核验」，不再运行检测。作者和网站类的记录只覆盖核验日期及以前发布的内容。</p>
   <div class="stats rise" style="--i:3">
     <div class="stat"><b>${index.count}</b><span>条生效</span></div>
-    ${revoked ? `<div class="stat"><b>${revoked}</b><span>条已撤销</span></div>` : ""}
+${revoked ? `    <div class="stat"><b>${revoked}</b><span>条已撤销</span></div>` : ""}
     <div class="stat"><b>${esc(index.updated ?? "—")}</b><span>最近更新</span></div>
     <div class="stat"><b>JSON</b><a href="../allowlist.json">下载名单</a></div>
   </div>
@@ -298,7 +299,8 @@ export function buildSite(out) {
   const problems = validateAll(items);
   if (problems.length) throw new Error(`allowlist has ${problems.length} problem(s); run node scripts/allowlist.mjs check`);
   const index = buildIndex(items);
-  rmSync(out, { recursive: true, force: true });
+  const publishingDocs = resolve(out) === DOCS;
+  if (!publishingDocs) rmSync(out, { recursive: true, force: true });
   for (const d of ["assets", "allowlist", "submit", "privacy"]) mkdirSync(join(out, d), { recursive: true });
   writeFileSync(join(out, "index.html"), home(index));
   writeFileSync(join(out, "allowlist", "index.html"), allowlistPage(items, index));
@@ -309,8 +311,8 @@ export function buildSite(out) {
   copyFileSync(join(ROOT, "site", "site.css"), join(out, "assets", "site.css"));
   copyFileSync(join(ROOT, "site", "allowlist.js"), join(out, "assets", "allowlist.js"));
   copyFileSync(join(ROOT, "static", "icons", "icon.svg"), join(out, "assets", "icon.svg"));
-  copyFileSync(join(ROOT, "docs", "zhihu-question.png"), join(out, "assets", "zhihu-question.png"));
-  copyFileSync(join(ROOT, "docs", "privacy", "index.html"), join(out, "privacy", "index.html"));
+  copyFileSync(join(DOCS, "zhihu-question.png"), join(out, "assets", "zhihu-question.png"));
+  if (!publishingDocs) copyFileSync(join(DOCS, "privacy", "index.html"), join(out, "privacy", "index.html"));
   return index;
 }
 

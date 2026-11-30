@@ -59,7 +59,7 @@ npm run build
 npm test
 ```
 
-The build produces an unpacked extension in `dist/` and compiles the allowlist in `allowlist/entries/` into the side panel. `npm run site` writes the project website to `_site/`; GitHub Actions publishes it to GitHub Pages after a merge to `main`. The tests cover the allowlist, question-page badges, scroll loading, hashing, and numeric conversion. To package a production build, run `python3 scripts/package.py` to create `release/ai-text-detector-chrome.zip`.
+The build produces an unpacked extension in `dist/` and compiles the allowlist in `allowlist/entries/` into the side panel. `npm run site` builds the preview into `_site/`. GitHub Pages publishes from `docs/` on `main`. For website or allowlist updates, a maintainer runs `npm run site:docs` and includes the generated files in the pull request before merging. The tests cover the allowlist, question-page badges, scroll loading, hashing, and numeric conversion. To package a production build, run `python3 scripts/package.py` to create `release/ai-text-detector-chrome.zip`.
 
 Include your Chrome version, extension version, and steps to reproduce when reporting a bug. [Open an issue](https://github.com/Sibozhu/AIText-Detector/issues/new)
 

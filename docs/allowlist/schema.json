@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sibozhu.github.io/AIText-Detector/allowlist/schema.json",
+  "title": "AIText-Detector 核验名单记录",
+  "description": "一条经过人工核验、确认为人写的内容、作者或网站。完整规则见 allowlist/README.md,以 scripts/allowlist.mjs 的检查为准。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "type", "target", "title", "reason", "evidence", "submitted_by", "submitted_at"],
+  "properties": {
+    "$schema": { "type": "string" },
+    "id": {
+      "description": "和文件名相同(不含 .json)。建议写成 类型-目标,例如 zhihu-answer-123456789。",
+      "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{1,99}$"
+    },
+    "type": {
+      "description": "zhihu-answer / zhihu-article / url 是单篇内容;zhihu-author / site 覆盖作者或网站在 covers_until 及以前发布的内容。",
+      "enum": ["zhihu-answer", "zhihu-article", "url", "zhihu-author", "site"]
+    },
+    "target": {
+      "description": "知乎回答或文章的数字 id;知乎作者主页 zhihu.com/people/ 后面那一段;或者 http(s) 网址。",
+      "type": "string", "minLength": 1
+    },
+    "title": { "description": "文章标题、作者名或网站名。", "type": "string", "minLength": 1, "maxLength": 200 },
+    "reason": {
+      "description": "published-before-llm:发布于大语言模型普及之前;author-verified:作者本人申请并证明了身份;manual-review:其他证据。",
+      "enum": ["published-before-llm", "author-verified", "manual-review"]
+    },
+    "evidence": {
+      "description": "能证明是人写的材料:存档快照、写作过程记录、草稿历史等。",
+      "type": "array", "minItems": 1, "maxItems": 10,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["url"],
+        "properties": {
+          "url": { "type": "string", "pattern": "^https?://" },
+          "note": { "type": "string", "maxLength": 300 }
+        }
+      }
+    },
+    "submitted_by": { "description": "提交这条记录的 GitHub 用户名,必须和 PR 作者一致。", "type": "string", "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$" },
+    "submitted_at": { "description": "提交日期,YYYY-MM-DD。", "type": "string", "format": "date" },
+    "covers_until": { "description": "仅 zhihu-author / site:核验覆盖这一天及以前发布的内容,不能晚于 submitted_at。", "type": "string", "format": "date" },
+    "ownership": {
+      "description": "证明提交人是作者或站长。zhihu-author / site 必填。",
+      "type": "object", "additionalProperties": false, "required": ["method"],
+      "properties": {
+        "method": { "description": "well-known:站点根目录 /.well-known/aitext-detector.txt 写有 github: 用户名,CI 自动检查;profile:proof_url 页面写有 aitext-detector:用户名,维护者人工检查。", "enum": ["well-known", "profile"] },
+        "proof_url": { "type": "string", "pattern": "^https?://" }
+      }
+    },
+    "note": { "type": "string", "maxLength": 500 },
+    "revoked": {
+      "description": "撤销这条记录:保留历史,扩展不再使用。",
+      "type": "object", "additionalProperties": false, "required": ["date", "reason"],
+      "properties": {
+        "date": { "type": "string", "format": "date" },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 300 }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "type": { "enum": ["zhihu-author", "site"] } } },
+      "then": { "required": ["covers_until", "ownership"] }
+    },
+    {
+      "if": { "properties": { "reason": { "const": "author-verified" } } },
+      "then": { "required": ["ownership"] }
+    }
+  ]
+}
