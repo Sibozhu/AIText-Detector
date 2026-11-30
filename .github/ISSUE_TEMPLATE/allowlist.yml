@@ -1,12 +1,12 @@
-name: 核验申请
-description: 文章被误判为 AI 写作？提交证据，申请收进核验名单。
-title: "核验申请:"
+name: 申请加入白名单
+description: 内容被误判为 AI 写作？提交证据，申请加入人乎白名单。
+title: "[白名单申请] "
 labels: ["allowlist"]
 body:
   - type: markdown
     attributes:
       value: |
-        这份申请会公开显示在 GitHub 上。审核通过后，维护者会把它加进[核验名单](https://sibozhu.github.io/ZhiHuman/allowlist/)。规则见 [allowlist/README.md](https://github.com/Sibozhu/ZhiHuman/blob/main/allowlist/README.md)。
+        这份申请会公开显示在 GitHub 上。审核通过后，维护者会把对应内容加进[白名单](https://sibozhu.github.io/ZhiHuman/allowlist/)。规则见 [allowlist/README.md](https://github.com/Sibozhu/ZhiHuman/blob/main/allowlist/README.md)。
   - type: dropdown
     id: type
     attributes:

@@ -1,14 +1,14 @@
-# 核验名单
+# 白名单
 
-模型会把一些人写的文章误判为有 AI 信号。如果你能证明某篇内容是人写的，可以把它加进核验名单。审核通过后，扩展遇到这篇内容会显示「已核验」，不再显示 AI 信号比例。
+如果你能证明被误报的内容是人写的，可以申请加入白名单。审核通过的内容在支持白名单的版本里显示「已核验」。
 
-名单是公开的，每条记录一个 JSON 文件，放在 [`entries/`](entries/) 里。网站上可以浏览：[核验名单](https://sibozhu.github.io/ZhiHuman/allowlist/)。
+白名单公开可查，每条记录一个 JSON 文件，放在 [`entries/`](entries/) 里。[查看白名单](https://sibozhu.github.io/ZhiHuman/allowlist/)
 
 扩展把名单打包在安装包里，并且每天最多从网站下载一次最新版本。匹配在你的浏览器里完成，你正在看的网址不会被发送出去。
 
 ## 怎么申请
 
-- **不熟悉 GitHub：** 填写 [核验申请表](https://github.com/Sibozhu/ZhiHuman/issues/new?template=allowlist.yml)，维护者审核后代你添加。在扩展侧边栏的检测结果下方点「认为是误报？申请核验」，会自动填好网址和标题。
+- 填写[白名单申请表](https://github.com/Sibozhu/ZhiHuman/issues/new?template=allowlist.yml)，维护者审核后代你添加。从源码构建的 Chrome 扩展可在检测结果下方打开预填了网址和标题的申请表。
 - **会提 PR：** 在 `entries/` 里新建一个文件，然后提交 Pull Request。下面是格式说明。
 
 申请会公开显示在 GitHub 上，包括网址和你提交的证据。

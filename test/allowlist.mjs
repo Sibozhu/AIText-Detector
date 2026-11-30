@@ -184,7 +184,16 @@ await test("the website builds with the allowlist and the privacy policy", async
     }
     assert.deepEqual(JSON.parse(readFileSync(join(out, "allowlist.json"), "utf8")), index);
     assert.deepEqual(readFileSync(join(out, "privacy", "index.html")), readFileSync(join(ROOT, "docs", "privacy", "index.html")));
-    assert.ok(readFileSync(join(out, "index.html"), "utf8").includes('<a href="./privacy/">隐私政策</a>'));
+    const home = readFileSync(join(out, "index.html"), "utf8");
+    assert.ok(home.includes('<a href="./privacy/">隐私政策</a>'));
+    assert.ok(home.includes('id="other-installs"'));
+    for (const channel of ["chrome", "tampermonkey", "dsh"]) {
+      assert.ok(home.includes(`href="install/${channel}/"`));
+      const guide = readFileSync(join(out, "install", channel, "index.html"), "utf8");
+      assert.ok(guide.includes('href="../../assets/site.css"'));
+      assert.ok(guide.includes('href="../../#other-installs"'));
+    }
+    assert.ok(existsSync(join(out, "assets", "install.js")));
     const list = readFileSync(join(out, "allowlist", "index.html"), "utf8");
     for (const e of examples) assert.match(list, new RegExp(`id="${e.entry.id.replaceAll(".", "\\.")}"`));
     assert.match(list, /href="https:\/\/www\.zhihu\.com\/answer\/123456789"/);

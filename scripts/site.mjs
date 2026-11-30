@@ -1,4 +1,4 @@
-// Build the project website for GitHub Pages: home, the reviewed allowlist, and how to apply.
+// Build the project website for GitHub Pages, including guides and the reviewed allowlist.
 //
 //   node scripts/site.mjs [outdir]     (default _site)
 //
@@ -17,15 +17,22 @@ const GH = `https://github.com/${REPO}`;
 const { version } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
 const ZIP = `${GH}/releases/download/v${version}/zhihuman-chrome.zip`;
 const ISSUE = `${GH}/issues/new?template=allowlist.yml`;
-// Where the site is served from. Only the 404 page needs it: GitHub Pages serves it at any depth.
-const BASE = process.env.SITE_BASE || `/${REPO.split("/")[1]}/`;
+const [owner, repoName] = REPO.split("/");
+const BASE = process.env.SITE_BASE || `/${repoName}/`;
+const SITE = new URL((process.env.SITE_URL || `https://${owner.toLowerCase()}.github.io${BASE}`).replace(/\/?$/, "/"));
+const SCRIPT_FILE = "downloads/zhihuman-zhihu.user.js";
+const DSH_FILE = "downloads/zhihuman-dsh.tgz";
+const SCRIPT_URL = new URL(SCRIPT_FILE, SITE).href;
+const DSH_URL = new URL(DSH_FILE, SITE).href;
+const dshVersion = JSON.parse(readFileSync(join(ROOT, "integrations/dsh/package.json"), "utf8")).engines.dsh;
+const STORE_STATUS = "Chrome 商店即将上架";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const ext = (href, text, cls = "") => `<a${cls ? ` class="${cls}"` : ""} href="${esc(href)}" target="_blank" rel="noopener">${text}</a>`;
 const arrow = '<span class="arrow" aria-hidden="true">→</span>';
 
-const NAV = [["", "首页"], ["allowlist/", "核验名单"], ["submit/", "申请核验"]];
-function page({ path, title, description, body, scripts = "", up = path.split("/").filter(Boolean).length ? "../" : "./" }) {
+const NAV = [["", "首页"], ["#other-installs", "安装"], ["allowlist/", "白名单"], ["submit/", "申请加入白名单"]];
+function page({ path, title, description, body, scripts = "", up = "../".repeat(path.split("/").filter(Boolean).length) || "./" }) {
   const nav = NAV.map(([p, label]) => `<a href="${up}${p}"${p === path ? ' aria-current="page"' : ""}>${label}</a>`).join("");
   return `<!doctype html>
 <html lang="zh-CN">
@@ -62,108 +69,168 @@ ${scripts}
 `;
 }
 
-// ---- home ----
-// The specimen paragraph is original text written for this page.
-const SPECIMEN = `<figure class="specimen rise" style="--i:3" aria-label="示例：扩展把一段知乎回答里有 AI 信号的句子标了出来">
-    <div class="spec-head">
-      <span class="spec-src">zhihu.com · 回答示例</span>
-      <span class="badge" aria-hidden="true"><span class="bar"><i class="w"></i><i class="s"></i></span>48% AI</span>
-    </div>
-    <p class="spec-body">周末去了一趟社区图书馆，门口的楼层图换成了手绘版，比原来好认多了。<mark class="weak" style="--d:.9s">此外，图书馆还应定期收集读者反馈，对容易走错的区域优先调<span class="tail">整。<b class="score">0.71</b></span></mark>我在二楼找了半天旧期刊，最后是一位志愿者阿姨带我过去的。<mark class="strong" style="--d:1.6s">通过逐步落实这些措施，既能降低新读者的学习成本，也能让志愿者把时间留给更需要帮助的<span class="tail">人。<b class="score">0.94</b></span></mark></p>
-    <figcaption class="spec-legend"><span><i class="k-weak"></i>弱信号</span><span><i class="k-strong"></i>强信号</span><span>有 AI 信号不等于确定是 AI 写的</span></figcaption>
-  </figure>`;
+function chromeDownload(label = "下载 Chrome 扩展 ZIP") {
+  return `<a class="btn primary" href="${esc(ZIP)}">${label} ${arrow}</a><span class="store-status">${STORE_STATUS}</span>`;
+}
 
-function home(index) {
+function home() {
   return page({
-    path: "", title: "人乎（ZhiHuman） · 在 Chrome 本地查看网页文字的 AI 写作信号",
-    description: "Chrome 扩展：在浏览器本地运行模型，按句标出网页正文里的 AI 写作信号，在知乎列表和问题页逐条标记。",
+    path: "", title: "人乎（ZhiHuman） · 在浏览器本地查看 AI 写作信号",
+    description: "人乎在浏览器本地查看 AI 写作信号。可使用 Chrome 扩展、油猴脚本或 DeepSeek Harness Web 插件。",
     body: `
-<section class="wrap hero">
-  <div>
-    <p class="kicker rise" style="--i:0">Chrome 扩展 · 本机推理 · v${esc(version)}</p>
-    <h1 class="rise" style="--i:1">在 Chrome 本地查看网页文字的 AI 写作信号</h1>
-    <p class="lead rise" style="--i:2">按句标出正文里有 AI 写作信号的地方，并在知乎首页、搜索结果和问题页里逐条标记。模型在你的浏览器里运行，网页内容不会上传。</p>
-    <div class="cta rise" style="--i:3">
-      <a class="btn primary" href="${esc(ZIP)}">下载 Chrome 扩展 ${arrow}</a>
-      ${ext(GH, "在 GitHub 查看源码", "btn")}
-    </div>
-    <p class="fine rise" style="--i:4">需要 Chrome 121 或更新版本。首次使用时下载模型，约 1.27 GB。</p>
+<section class="wrap install-overview" id="other-installs" aria-label="安装方式">
+  <h1>在本机查看 AI 写作信号</h1>
+  <p class="lead">模型在浏览器里运行，文字留在本机。</p>
+  <div class="install-grid">
+    <article class="install-card">
+      <h2>Chrome 扩展 <span class="channel-version">v${esc(version)}</span></h2>
+      <p>检测网页、选区和知乎回答。</p>
+      <div class="install-actions">${chromeDownload("下载 ZIP")}</div>
+      <a class="install-secondary" href="install/chrome/">Chrome 安装与使用指南</a>
+    </article>
+    <article class="install-card">
+      <h2>油猴 <span class="channel-name">Tampermonkey</span></h2>
+      <p>已有油猴，刷知乎时逐条标记回答。</p>
+      <div class="install-actions"><a class="btn" href="install/tampermonkey/">查看脚本导入步骤 ${arrow}</a></div>
+      <a class="install-secondary" href="${SCRIPT_FILE}" download>下载脚本文件</a>
+    </article>
+    <article class="install-card">
+      <h2>DSH Web</h2>
+      <p>在 DSH 面板检测粘贴文字。</p>
+      <div class="install-actions"><a class="btn" href="install/dsh/">查看 DSH 安装命令 ${arrow}</a></div>
+      <a class="install-secondary" href="${DSH_FILE}" download>下载 DSH 安装包</a>
+    </article>
   </div>
-  ${SPECIMEN}
+  <p class="fine install-note">首次准备模型需下载约 1.27 GB。</p>
 </section>
 
 <section class="wrap section">
   <div class="section-head">
-    <div>
-      <p class="kicker">在知乎上</p>
-      <h2>刷知乎时，每条回答都带一个标记</h2>
-    </div>
-    <p class="lead">列表页的标记在标题右侧，问题页的标记在每条回答的作者信息下方。滚动加载出的新回答会自动排队检测，离屏幕中间近的先检测。</p>
+    <h2>在知乎逐条查看回答标记</h2>
+    <p class="lead">列表页的标记在标题右侧，问题页的标记在回答的作者信息下方。滚动时会检测新加载的回答。</p>
   </div>
   <figure class="frame">
-    <div class="frame-bar" aria-hidden="true"><i></i><i></i><i></i><span>www.zhihu.com/question/…</span></div>
-    <img src="assets/zhihu-question.png" width="1410" height="986" alt="知乎问题页演示：每条回答的检测标签显示在作者区下方靠右，短回答显示字数不足" loading="lazy">
-    <figcaption>图中的页面和回答是演示样例，标记由 Chrome 中运行的扩展实测生成。</figcaption>
+    <img src="assets/zhihu-question.png" width="1410" height="986" alt="知乎问题页演示，各回答独立显示检测标签，短回答显示字数不足" loading="lazy">
+    <figcaption>使用 Chrome 扩展检测知乎样例回答的截图。</figcaption>
   </figure>
-</section>
-
-<section class="wrap section">
-  <p class="kicker">三个原则</p>
-  <div class="principles">
-    <article class="principle">
-      <h3>在你的电脑上算</h3>
-      <p>有 WebGPU 时用显卡运行，否则在 CPU 上用 WASM 运行。正文和结果都留在 Chrome 里。</p>
-    </article>
-    <article class="principle">
-      <h3>按句子给出依据</h3>
-      <p>不只给一个总分。每个被标记的句子都能在页面上高亮、定位，并看到它的平均分数。</p>
-    </article>
-    <article class="principle">
-      <h3>误报可以申诉</h3>
-      <span class="stamp" aria-hidden="true">已核验</span>
-      <p>有证据表明是人写的内容，可以收进<a href="allowlist/">核验名单</a>。从源码构建的扩展会显示「已核验」。目前收录 ${index.count} 条。</p>
-    </article>
-  </div>
-</section>
-
-<section class="wrap section" id="other-installs">
-  <h2>油猴和 DSH Web</h2>
-  <div class="split">
-    <div>
-      <h3>油猴 · 知乎回答标记</h3>
-      <p>把脚本地址粘贴到油猴的「管理面板 → 实用工具 → 从 URL 导入」。安装后，在知乎右下角点「人乎」并准备模型。</p>
-      <a class="btn" href="downloads/zhihuman-zhihu.user.js">油猴脚本地址 ${arrow}</a>
-      ${ext("https://www.tampermonkey.net/faq.php?locale=zh_CN&q=Q209", "开启脚本权限")}
-    </div>
-    <div>
-      <h3>DSH Web · 粘贴文字检测</h3>
-      <p>在 DeepSeek Harness Web 的左侧打开「人乎 · ZhiHuman」，粘贴文字即可检测。</p>
-      <a class="btn" href="downloads/zhihuman-dsh.tgz" download>下载 DSH 安装包 ${arrow}</a>
-      ${ext(`${GH}#油猴和-dsh-web`, "安装说明")}
-    </div>
-  </div>
 </section>
 
 <section class="wrap section split">
   <div>
-    <p class="kicker">安装</p>
-    <h2>四步装好</h2>
-    <ol class="steps">
-      <li><span>下载并解压<a href="${esc(ZIP)}">最新安装包</a>。</span></li>
-      <li><span>打开 <code>chrome://extensions</code>，开启<strong>开发者模式</strong>，点<strong>加载已解压的扩展程序</strong>，选择解压出的 <code>dist/</code>。</span></li>
-      <li><span>点工具栏里的扩展图标打开侧边栏，点<strong>下载模型</strong>。</span></li>
-      <li><span>打开文章，点<strong>检测当前页面</strong>。也可以先选中一段文字，或把文字粘贴到侧边栏里检测。</span></li>
-    </ol>
+    <h2>怎么读检测结果</h2>
+    <p>卡片上的百分比表示有 AI 写作信号的句子占已检测文字的比例。少于 200 字会显示「字数不足」。检测可能误报或漏报，结果仅供阅读参考。</p>
   </div>
   <div>
-    <p class="kicker">怎么读结果</p>
-    <h2>百分比不是“有多少是 AI 写的”</h2>
-    <div class="note">
-      <p>标记上的百分比，是<strong>有 AI 信号的句子占已检测文字的比例</strong>。模型既会漏报，也会误报，在知乎以外的文体上准确率没有经过验证。</p>
-      <p>扩展首次使用时联网下载模型。源码版每日最多同步一次公开核验名单，匹配在本机完成。打开预填申请表时，GitHub 会收到检测页的网址和标题。</p>
-    </div>
+    <h2>内容被误报了？</h2>
+    <p>有写作记录等可核对的证据时，可以<a href="submit/">申请加入白名单</a>。支持白名单的版本会把审核通过的内容标为「已核验」。</p>
+    <a href="allowlist/">查看白名单</a>
   </div>
 </section>`,
+  });
+}
+
+function copyBox(id, text, label) {
+  return `<div class="copy-box">
+    <pre id="${id}"><code>${esc(text)}</code></pre>
+    <div class="copy-actions"><button class="btn" type="button" data-copy="${id}" hidden>${label}</button><span class="copy-status" role="status"></span></div>
+  </div>`;
+}
+
+function installGuide({ channel, title, intro, actions = "", body, copy = false }) {
+  return page({
+    path: `install/${channel}/`, title: `${title} · 人乎（ZhiHuman）`,
+    description: intro,
+    body: `
+<section class="wrap page-head guide-head">
+  <a class="guide-back" href="../../#other-installs">← 所有安装方式</a>
+  <h1>${title}</h1>
+  <p class="lead">${intro}</p>
+  ${actions ? `<div class="install-actions">${actions}</div>` : ""}
+</section>
+<section class="wrap prose guide-body">
+${body}
+</section>`,
+    scripts: copy ? '<script src="../../assets/install.js" defer></script>' : "",
+  });
+}
+
+function chromeGuide() {
+  return installGuide({
+    channel: "chrome", title: "安装 Chrome 扩展",
+    intro: `需要 Chrome 121 或更新版本。当前下载包是 v${esc(version)}。`,
+    actions: chromeDownload(),
+    body: `
+  <h2>手动安装</h2>
+  <ol>
+    <li>下载上方的 ZIP 并解压。</li>
+    <li>在地址栏打开 <code>chrome://extensions</code>，开启<strong>开发者模式</strong>。</li>
+    <li>点<strong>加载已解压的扩展程序</strong>，选择解压出的 <code>dist/</code> 文件夹。</li>
+  </ol>
+
+  <h2>首次使用</h2>
+  <ol>
+    <li>点 Chrome 工具栏中的人乎图标，打开侧边栏。</li>
+    <li>点击<strong>下载模型</strong>。首次下载约 1.27 GB，转换后占用约 653 MB 浏览器存储。</li>
+    <li>打开文章，点<strong>检测当前页面</strong>。也可以先选中文字，或把文字粘贴到侧边栏。</li>
+  </ol>
+
+  <h2>在知乎浏览</h2>
+  <p>保持侧边栏打开，启用<strong>知乎卡片自动检测</strong>。继续滚动时，推荐页、搜索结果和问题页会逐条标记新显示的内容。展开折叠的卡片可检查更多正文。</p>
+  <p>少于 200 字会显示「字数不足」。要看一条回答的逐句结果，可以选中正文再检测。</p>
+
+  <h2>更新手动安装的扩展</h2>
+  <p>把新版 <code>dist/</code> 放到原安装目录，在 <code>chrome://extensions</code> 重新加载扩展，再刷新已打开的知乎页面。</p>`,
+  });
+}
+
+function tampermonkeyGuide() {
+  return installGuide({
+    channel: "tampermonkey", title: "安装油猴脚本",
+    intro: "需要 Tampermonkey。脚本用来在知乎浏览时逐条标记回答。",
+    actions: `<a class="btn" href="../../${SCRIPT_FILE}" download>下载脚本文件 ${arrow}</a>`,
+    copy: true,
+    body: `
+  <h2>导入脚本</h2>
+  <ol>
+    <li>在 Chrome 的油猴扩展详情中开启用户脚本权限。不同版本的步骤见 ${ext("https://www.tampermonkey.net/faq.php?locale=zh_CN&q=Q209", "油猴权限说明")}。</li>
+    <li>在油猴的<strong>管理面板 → 实用工具 → 从 URL 导入</strong>粘贴下方地址并确认安装。</li>
+  </ol>
+  ${copyBox("script-url", SCRIPT_URL, "复制脚本地址")}
+  <p>也可以下载脚本文件，在同一页通过<strong>从文件导入</strong>安装。</p>
+
+  <h2>首次使用</h2>
+  <ol>
+    <li>打开知乎，或刷新已打开的知乎页面。</li>
+    <li>点网页右下角的<strong>人乎</strong>，再点<strong>准备模型</strong>。首次下载约 1.27 GB。</li>
+    <li>模型就绪后继续浏览，回答会按条标记。展开折叠卡片可检测更多正文。</li>
+  </ol>
+  <p>少于 200 字的内容会显示「字数不足」。后续由油猴按其更新设置从同一个脚本地址检查版本。</p>`,
+  });
+}
+
+function dshGuide() {
+  const installCommands = `dsh plugin --profile zhihuman-web add ${DSH_URL}
+dsh --profile zhihuman-web`;
+  return installGuide({
+    channel: "dsh", title: "安装 DSH Web 插件",
+    intro: `需要 DeepSeek Harness Web，已验证 ${esc(dshVersion)}。`,
+    actions: `<a class="btn" href="../../${DSH_FILE}" download>下载 DSH 安装包 ${arrow}</a>`,
+    copy: true,
+    body: `
+  <h2>添加到 Web 配置</h2>
+  <p>已有 Web 配置时，把命令里的 <code>zhihuman-web</code> 换成它的名称，运行下面两条命令。</p>
+  ${copyBox("dsh-install", installCommands, "复制安装命令")}
+  <p>想使用独立的 Web 配置时，先用一个新的配置名运行下面这条命令，再执行上面的安装和启动命令。</p>
+  ${copyBox("dsh-profile", "dsh --profile zhihuman-web --from-default-profile web --dump-config", "复制创建命令")}
+  <p>如果已下载安装包，可在添加插件的命令里把 URL 换成本地的 <code>./zhihuman-dsh.tgz</code>。</p>
+
+  <h2>首次使用</h2>
+  <ol>
+    <li>打开启动命令给出的 Web 地址，在左侧选<strong>人乎 · ZhiHuman</strong>。</li>
+    <li>点<strong>准备模型</strong>，首次下载约 1.27 GB。</li>
+    <li>粘贴至少 200 字，点<strong>检测文字</strong>。面板会标出检测到 AI 写作信号的句子。</li>
+  </ol>
+  <p>检测在浏览器内完成。粘贴的文字和结果留在推理面板。</p>`,
   });
 }
 
@@ -206,20 +273,20 @@ function allowlistPage(items, index) {
   const revoked = entries.filter((e) => e.revoked).length;
   const options = Object.entries(TYPE_LABEL).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
   return page({
-    path: "allowlist/", title: "核验名单 · 人乎（ZhiHuman）",
+    path: "allowlist/", title: "白名单 · 人乎（ZhiHuman）",
     description: "经过人工核验、有证据表明是人写的内容、作者和网站。从源码构建的扩展遇到它们会显示「已核验」。",
     body: `
 <section class="wrap page-head">
   <p class="kicker rise" style="--i:0">公开档案</p>
-  <h1 class="rise" style="--i:1">核验名单</h1>
-  <p class="lead rise" style="--i:2">这些内容有证据表明是人写的。从源码构建的扩展遇到它们会显示「已核验」，不再运行检测。作者和网站类的记录只覆盖核验日期及以前发布的内容。</p>
+  <h1 class="rise" style="--i:1">白名单</h1>
+  <p class="lead rise" style="--i:2">这些内容有证据表明是人写的。从源码构建的 Chrome 扩展和油猴版会把白名单中的内容标为「已核验」。作者和网站类的记录只覆盖核验日期及以前发布的内容。</p>
   <div class="stats rise" style="--i:3">
     <div class="stat"><b>${index.count}</b><span>条生效</span></div>
 ${revoked ? `    <div class="stat"><b>${revoked}</b><span>条已撤销</span></div>` : ""}
     <div class="stat"><b>${esc(index.updated ?? "—")}</b><span>最近更新</span></div>
     <div class="stat"><b>JSON</b><a href="../allowlist.json">下载名单</a></div>
   </div>
-  <div class="cta rise" style="--i:4"><a class="btn primary" href="../submit/">申请核验 ${arrow}</a></div>
+  <div class="cta rise" style="--i:4"><a class="btn primary" href="../submit/">申请加入白名单 ${arrow}</a></div>
 </section>
 <section class="wrap">
   ${entries.length ? `<form class="filter" role="search" onsubmit="return false">
@@ -230,7 +297,7 @@ ${revoked ? `    <div class="stat"><b>${revoked}</b><span>条已撤销</span></d
   </form>
   <p id="shown" class="fine" aria-live="polite"></p>
   <ol class="entries">${entries.map(entryCard).join("\n")}</ol>
-  <p id="none" class="empty" hidden>没有符合条件的记录。</p>` : `<div class="empty"><p>名单里还没有记录。如果你的文章被误判，<a href="../submit/">可以申请核验</a>。</p></div>`}
+  <p id="none" class="empty" hidden>没有符合条件的记录。</p>` : `<div class="empty"><p>名单里还没有记录。如果你的文章被误判，<a href="../submit/">可以申请加入白名单</a>。</p></div>`}
 </section>`,
     scripts: entries.length ? '<script src="../assets/allowlist.js"></script>' : "",
   });
@@ -239,19 +306,19 @@ ${revoked ? `    <div class="stat"><b>${revoked}</b><span>条已撤销</span></d
 // ---- how to apply ----
 function submitPage() {
   return page({
-    path: "submit/", title: "申请核验 · 人乎（ZhiHuman）",
-    description: "文章被误判为 AI 写作？提交证据，审核通过后收进核验名单。",
+    path: "submit/", title: "申请加入白名单 · 人乎（ZhiHuman）",
+    description: "文章被误判为 AI 写作？提交证据，审核通过后收进白名单。",
     body: `
 <section class="wrap page-head">
   <p class="kicker rise" style="--i:0">误报申诉</p>
-  <h1 class="rise" style="--i:1">文章被误判了？<br>提交证据，申请核验。</h1>
-  <p class="lead rise" style="--i:2">如果你能证明某篇内容是人写的，可以申请收进核验名单。名单和每条申请都在 GitHub 上公开，任何人都可以查看和核对。</p>
+  <h1 class="rise" style="--i:1">申请加入白名单</h1>
+  <p class="lead rise" style="--i:2">如果你能证明某篇内容是人写的，可以申请收进白名单。名单和每条申请都在 GitHub 上公开，任何人都可以查看和核对。</p>
 </section>
 <section class="wrap paths">
   <article class="path primary rise" style="--i:3">
     <span class="tag">推荐 · 不需要会用 Git</span>
     <h2>填申请表</h2>
-    <p>填好网址和证据，维护者审核后代你添加。在源码版侧边栏的检测结果下方点「认为是误报？申请核验」，会自动填好网址和标题。</p>
+    <p>填好网址和证据，维护者审核后代你添加。从源码构建的 Chrome 扩展可以直接打开预填了网址和标题的申请表。</p>
     <div>${ext(ISSUE, `打开申请表 ${arrow}`, "btn primary")}</div>
   </article>
   <article class="path rise" style="--i:4">
@@ -308,7 +375,7 @@ function notFound() {
 <section class="wrap page-head">
   <p class="kicker">404</p>
   <h1>找不到这个页面</h1>
-  <p class="lead">链接可能已经失效。可以回到<a href="${BASE}">首页</a>，或者查看<a href="${BASE}allowlist/">核验名单</a>。</p>
+  <p class="lead">链接可能已经失效。可以回到<a href="${BASE}">首页</a>，或者查看<a href="${BASE}allowlist/">白名单</a>。</p>
 </section>` });
 }
 
@@ -319,8 +386,11 @@ export function buildSite(out) {
   const index = buildIndex(items);
   const publishingDocs = resolve(out) === DOCS;
   if (!publishingDocs) rmSync(out, { recursive: true, force: true });
-  for (const d of ["assets", "allowlist", "submit", "privacy"]) mkdirSync(join(out, d), { recursive: true });
-  writeFileSync(join(out, "index.html"), home(index));
+  for (const d of ["assets", "allowlist", "submit", "privacy", "install/chrome", "install/tampermonkey", "install/dsh"]) mkdirSync(join(out, d), { recursive: true });
+  writeFileSync(join(out, "index.html"), home());
+  writeFileSync(join(out, "install/chrome/index.html"), chromeGuide());
+  writeFileSync(join(out, "install/tampermonkey/index.html"), tampermonkeyGuide());
+  writeFileSync(join(out, "install/dsh/index.html"), dshGuide());
   writeFileSync(join(out, "allowlist", "index.html"), allowlistPage(items, index));
   writeFileSync(join(out, "submit", "index.html"), submitPage());
   writeFileSync(join(out, "404.html"), notFound());
@@ -328,6 +398,7 @@ export function buildSite(out) {
   copyFileSync(join(ROOT, "allowlist", "schema.json"), join(out, "allowlist", "schema.json"));
   copyFileSync(join(ROOT, "site", "site.css"), join(out, "assets", "site.css"));
   copyFileSync(join(ROOT, "site", "allowlist.js"), join(out, "assets", "allowlist.js"));
+  copyFileSync(join(ROOT, "site", "install.js"), join(out, "assets", "install.js"));
   copyFileSync(join(ROOT, "static", "icons", "icon.svg"), join(out, "assets", "icon.svg"));
   copyFileSync(join(DOCS, "zhihu-question.png"), join(out, "assets", "zhihu-question.png"));
   if (!publishingDocs) {
