@@ -30,6 +30,19 @@
 
 **更新扩展**时，把新版 `dist/` 放到原安装目录，再到 `chrome://extensions` 重新加载扩展。更新后刷新已打开的知乎页面。
 
+## 油猴和 DSH Web
+
+- **油猴（知乎）**。在 Tampermonkey 的「管理面板 → 实用工具 → 从 URL 导入」粘贴[脚本地址](https://sibozhu.github.io/ZhiHuman/downloads/zhihuman-zhihu.user.js)并确认安装。然后在知乎右下角点击「人乎」并准备模型。滚动时逐条检测，折叠卡片可展开后检测全文。脚本从同一个地址检查更新。安装后可按[油猴说明](https://www.tampermonkey.net/faq.php?locale=zh_CN&q=Q209)开启浏览器的用户脚本权限。
+- **DSH Web**。已验证 DeepSeek Harness `0.2.2-rc.5`。安装后从左侧打开「人乎 · ZhiHuman」，准备模型并粘贴文字。以下命令创建独立的 Web 配置。已有 Web 配置时，可用现有配置名执行后两条。
+
+```sh
+dsh --profile zhihuman-web --from-default-profile web --dump-config
+dsh plugin --profile zhihuman-web add https://sibozhu.github.io/ZhiHuman/downloads/zhihuman-dsh.tgz
+dsh --profile zhihuman-web
+```
+
+两种入口都在浏览器里运行，首次准备模型约下载 1.27 GB，少于 200 字时显示「字数不足」。[官网安装入口](https://sibozhu.github.io/ZhiHuman/#other-installs)
+
 ## 在知乎使用
 
 保持侧边栏打开，并开启**知乎卡片自动检测**。首页和搜索结果的标签位于标题右侧，窄卡片会自动换行。问题页的标签在各回答的作者区下方靠右显示。继续滚动时，新加载的回答会逐条进入检测队列。
@@ -68,6 +81,8 @@ npm test
 `npm run build` 生成可加载的 `dist/`，核验名单 `allowlist/entries/` 会编进侧边栏。`npm run site` 在 `_site/` 生成预览。网站从 `main` 的 `docs/` 发布。更新网站或核验名单时，维护者运行 `npm run site:docs` 并将生成的文件纳入 PR，合并后 GitHub Pages 会发布。`npm test` 检查核验名单的格式与匹配，在 Chrome 中验证问题页逐条检测和滚动加载，并运行哈希与数值转换测试。维护者可运行 `python3 scripts/package.py`，把正式构建打包为 `release/zhihuman-chrome.zip`。
 
 遇到问题时，请附 Chrome 版本、扩展版本和复现步骤。 [提交 Issue](https://github.com/Sibozhu/ZhiHuman/issues/new)
+
+运行 `npm run integrations` 可重新生成官网推理页面、油猴脚本和 DSH 安装包。发新版时先更新 `integrations/dsh/package.json` 里的接入版本，再将生成的 `docs/` 提交到项目仓库。
 
 ## 许可证
 

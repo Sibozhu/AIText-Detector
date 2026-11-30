@@ -1,0 +1,17 @@
+:root { color-scheme: light dark; font: 16px/1.55 system-ui, sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; background: Canvas; color: CanvasText; }
+main { max-width: 44rem; padding: 1.25rem; margin: auto; }
+h1 { margin: 0 0 .6rem; font-size: 1.55rem; }
+p { margin: .5rem 0; }
+button, textarea { font: inherit; }
+button { padding: .45rem .9rem; border-radius: .4rem; border: 1px solid ButtonBorder; cursor: pointer; }
+button:disabled { cursor: default; }
+progress { display: block; width: 100%; margin-top: .6rem; }
+progress[hidden] { display: none; }
+form, footer { margin-top: 1.2rem; }
+textarea { width: 100%; padding: .55rem; margin: .4rem 0; border-radius: .4rem; resize: vertical; }
+footer { font-size: .85rem; }
+#results p { white-space: pre-wrap; overflow-wrap: anywhere; margin-block: .9rem; }
+mark { color: #4a270c; background: #ffe4a0; border-radius: .15em; }
+mark.strong { color: #5c221d; background: #ffc2ba; }

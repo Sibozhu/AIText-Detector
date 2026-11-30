@@ -22,7 +22,7 @@ const allowlist = buildIndex(entries);
 const common = { define: { __MODEL__: JSON.stringify(modelInfo), __TEST__: JSON.stringify(!!process.env.TEST_GRANT_ALL_SITES), __SITE__: JSON.stringify(SITE), __REPO__: JSON.stringify(REPO), __ALLOWLIST__: JSON.stringify(allowlist) }, bundle: true, minify: false, target: "chrome121", logLevel: "info" };
 await build({ ...common, entryPoints: ["src/sidepanel.js", "src/background.js"], outdir: OUT, format: "esm" });
 await build({ ...common, entryPoints: ["src/worker.js"], outdir: OUT, format: "esm", external: ["./ort/ort.webgpu.min.mjs"] });
-await build({ ...common, entryPoints: ["src/extract.js", "src/zhihu_main.js", "src/zhihu_feed.js"], outdir: OUT, format: "iife" });
+await build({ ...common, entryPoints: { extract: "src/extract.js", zhihu_main: "src/zhihu_main.js", zhihu_feed: "src/zhihu_content.js" }, outdir: OUT, format: "iife" });
 cpSync("static", OUT, { recursive: true });
 for (const name of ["LICENSE", "THIRD_PARTY_NOTICES.md", "LICENSES"]) {
   cpSync(name, `${OUT}/${name}`, { recursive: true });

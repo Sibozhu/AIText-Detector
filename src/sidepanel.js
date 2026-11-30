@@ -1,4 +1,5 @@
 import { makeChunks } from "./chunk.js";
+import { sentenceLevel, summarizeChunk } from "./score_summary.js";
 import { initFeed } from "./feed.js";
 import { isPrepared, removeAll } from "./modelstore.js";
 import { countTextChars, MIN_TEXT_CHARS, shortTextMessage } from "./text_length.js";
@@ -129,23 +130,11 @@ async function inPage(tabId, method, args = []) {
 }
 
 // Sentence level from the mean per-token probability.
-function sentLevel(mean) { return mean == null ? "none" : mean >= STRONG ? "strong" : mean >= tokThr ? "weak" : "below"; }
+function sentLevel(mean) { return sentenceLevel(mean, tokThr, STRONG); }
 const LABEL = { strong: "强 AI 信号", weak: "弱 AI 信号", below: "未见 AI 信号" };
 
 // Per-chunk totals over its scored sentences.
-function chunkStats(r) {
-  const st = { chars: 0, weakChars: 0, strongChars: 0, sents: 0, flagged: 0, strong: 0 };
-  for (const x of r.sentences) {
-    const lv = sentLevel(x.mean);
-    if (lv === "none") continue;
-    const len = x.e - x.s;
-    st.sents++; st.chars += len;
-    if (lv === "strong") { st.strong++; st.flagged++; st.strongChars += len; }
-    else if (lv === "weak") { st.flagged++; st.weakChars += len; }
-  }
-  st.level = st.strong ? "strong" : st.flagged ? "weak" : "below";
-  return st;
-}
+function chunkStats(r) { return summarizeChunk(r, tokThr, STRONG); }
 const flaggedSentences = (r) => r.sentences.filter((x) => { const lv = sentLevel(x.mean); return lv === "weak" || lv === "strong"; });
 const stripLen = (t) => t.replace(/\s+/g, "").length;
 // A sentence as the page helper wants it: its text and its whitespace-free offset inside the chunk.

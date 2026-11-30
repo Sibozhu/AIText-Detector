@@ -28,6 +28,19 @@
 
 To update, replace the original `dist/` with the new one, reload the extension in `chrome://extensions`, and refresh any open Zhihu pages.
 
+## Tampermonkey and DSH Web
+
+- **Tampermonkey for Zhihu.** Copy the [script URL](https://sibozhu.github.io/ZhiHuman/downloads/zhihuman-zhihu.user.js) into **Dashboard → Utilities → Import from URL** and confirm the installation. On Zhihu, open 人乎 in the bottom right and prepare the model. Badges appear as you scroll. Expand a collapsed card to check its full text. The script checks for updates at the same URL. See the [Tampermonkey guide](https://www.tampermonkey.net/faq.php?locale=en&q=Q209) for enabling user scripts in Chrome.
+- **DSH Web.** Tested with DeepSeek Harness `0.2.2-rc.5`. Install the bundle, choose 人乎 · ZhiHuman in the sidebar, and prepare the model before pasting text. These commands create a dedicated Web profile. If you have a Web profile, use its name in the last two commands.
+
+```sh
+dsh --profile zhihuman-web --from-default-profile web --dump-config
+dsh plugin --profile zhihuman-web add https://sibozhu.github.io/ZhiHuman/downloads/zhihuman-dsh.tgz
+dsh --profile zhihuman-web
+```
+
+Both run inference in the browser and need a first-time model download of about 1.27 GB. Text under 200 characters is marked 字数不足 (Too short). [Website downloads](https://sibozhu.github.io/ZhiHuman/#other-installs)
+
 ## Browse Zhihu answers
 
 Keep the side panel open and enable **知乎卡片自动检测** (Automatically check Zhihu cards). The home feed and search results show badges to the right of card titles. Narrow cards can wrap the badge onto the next line. On question pages, badges are right-aligned below each answer's author row. More answers are queued as you scroll.
@@ -66,6 +79,8 @@ npm test
 The build produces an unpacked extension in `dist/` and compiles the allowlist in `allowlist/entries/` into the side panel. `npm run site` builds the preview into `_site/`. GitHub Pages publishes from `docs/` on `main`. For website or allowlist updates, a maintainer runs `npm run site:docs` and includes the generated files in the pull request before merging. The tests cover the allowlist, question-page badges, scroll loading, hashing, and numeric conversion. To package a production build, run `python3 scripts/package.py` to create `release/zhihuman-chrome.zip`.
 
 Include your Chrome version, extension version, and steps to reproduce when reporting a bug. [Open an issue](https://github.com/Sibozhu/ZhiHuman/issues/new)
+
+Run `npm run integrations` to rebuild the hosted detector, userscript, and DSH bundle. For a new integration release, bump the version in `integrations/dsh/package.json` and commit the generated `docs/` files.
 
 ## License
 

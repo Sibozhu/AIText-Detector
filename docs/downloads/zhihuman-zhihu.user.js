@@ -1,0 +1,572 @@
+// ==UserScript==
+// @name         人乎 · ZhiHuman
+// @namespace    https://sibozhu.github.io/ZhiHuman/
+// @version      0.1.0
+// @description  在浏览器本地检测知乎回答的 AI 写作信号
+// @homepageURL  https://sibozhu.github.io/ZhiHuman/
+// @supportURL   https://github.com/Sibozhu/ZhiHuman/issues
+// @match        https://www.zhihu.com/*
+// @noframes
+// @run-at       document-idle
+// @grant        GM_addStyle
+// @downloadURL  https://sibozhu.github.io/ZhiHuman/downloads/zhihuman-zhihu.user.js
+// @updateURL    https://sibozhu.github.io/ZhiHuman/downloads/zhihuman-zhihu.user.js
+// @license      MIT
+// ==/UserScript==
+
+(() => {
+  // src/text_length.js
+  var MIN_TEXT_CHARS = 200;
+  var SHORT_TEXT_LABEL = "\u5B57\u6570\u4E0D\u8DB3";
+  function countTextChars(text) {
+    const withoutLinks = text.replace(/(?:https?:\/\/|www\.)[\x21-\x7e]+/gi, "");
+    return withoutLinks.match(/[\p{L}\p{N}]/gu)?.length ?? 0;
+  }
+  function shortTextMessage(count) {
+    return `${SHORT_TEXT_LABEL}\uFF08\u5F53\u524D ${count} \u5B57\uFF0C\u81F3\u5C11\u9700\u8981 ${MIN_TEXT_CHARS} \u5B57\uFF09\u3002`;
+  }
+
+  // src/zhihu_cards.js
+  var FEED_CARDS = ".ContentItem.AnswerItem, .ContentItem.ArticleItem";
+  var ANSWER_CARDS = ".AnswerItem";
+  function questionRoute(pathname) {
+    const route = /^\/question\/\d+(?:\/answer\/(\d+))?\/?$/.exec(pathname);
+    if (!route) return null;
+    return route[1] ? "answer" : "question";
+  }
+  function cardIdentity(card) {
+    let zop = null;
+    try {
+      zop = JSON.parse(card.getAttribute("data-zop") ?? "null");
+    } catch {
+    }
+    const type = zop?.type ?? (card.classList.contains("ArticleItem") ? "article" : "answer");
+    const url = card.querySelector('meta[itemprop="url"]')?.content;
+    const answerId = url?.match(/\/answer\/(\d+)(?:[/?#]|$)/)?.[1];
+    const id = zop?.itemId ?? card.getAttribute("name") ?? card.dataset.answerId ?? answerId ?? card.querySelector(".ContentItem-title a")?.getAttribute("href");
+    return id ? { type, id } : null;
+  }
+  function cardMeta(card) {
+    if (!card) return { author: null, published: null };
+    const own = (sel) => [...card.querySelectorAll(sel)].find((m) => {
+      const scope = m.parentElement?.closest("[itemscope]");
+      return !scope || scope === card || !card.contains(scope);
+    });
+    const href = card.querySelector('[itemprop="author"] meta[itemprop="url"]')?.content ?? card.querySelector('.AuthorInfo a[href*="/people/"], .UserLink-link[href*="/people/"]')?.getAttribute("href");
+    let author = href?.match(/\/people\/([^/?#]+)/)?.[1] ?? null;
+    try {
+      if (author) author = decodeURIComponent(author);
+    } catch {
+    }
+    const published = own('meta[itemprop="dateCreated"]')?.content ?? own('meta[itemprop="datePublished"]')?.content ?? null;
+    return { author, published };
+  }
+
+  // src/zhihu_feed.js
+  var MAX_CHARS = 2400;
+  var BLOCKS = /* @__PURE__ */ new Set(["P", "LI", "H1", "H2", "H3", "H4", "H5", "H6", "BLOCKQUOTE", "PRE", "DIV", "UL", "OL", "FIGCAPTION", "TR", "HR", "SECTION"]);
+  var SKIP = /* @__PURE__ */ new Set(["SCRIPT", "STYLE", "NOSCRIPT", "FIGURE", "IMG", "VIDEO", "SVG", "CODE", "PRE", "TABLE"]);
+  function paragraphsOf(html) {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const out = [];
+    let cur = "";
+    const flush = () => {
+      const t = cur.replace(/\s+/g, " ").trim();
+      if (t) out.push(t);
+      cur = "";
+    };
+    (function walk(node) {
+      for (const c of node.childNodes) {
+        if (c.nodeType === 3) cur += c.nodeValue;
+        else if (c.nodeType === 1) {
+          if (SKIP.has(c.tagName.toUpperCase()) || c.classList.contains("LinkCard") || c.classList.contains("video-box")) continue;
+          if (c.tagName === "BR") {
+            flush();
+            continue;
+          }
+          const block = BLOCKS.has(c.tagName);
+          if (block) flush();
+          walk(c);
+          if (block) flush();
+        }
+      }
+    })(doc.body);
+    flush();
+    return out;
+  }
+  function clip(paragraphs) {
+    const out = [];
+    let n = 0, total = 0;
+    for (const p of paragraphs) {
+      total += p.length;
+      if (n >= MAX_CHARS) continue;
+      const take = p.length <= MAX_CHARS - n + 200 ? p : p.slice(0, MAX_CHARS - n);
+      out.push(take);
+      n += take.length;
+    }
+    return { paragraphs: out, used: n, total };
+  }
+  var isExpanded = (card) => !card.querySelector(".RichContent.is-collapsed, .ContentItem-more");
+  function readCard(card) {
+    let found = null;
+    const on = (ev) => {
+      try {
+        found = JSON.parse(ev.detail);
+      } catch {
+        found = null;
+      }
+    };
+    card.addEventListener("zhai:got", on, { once: true });
+    card.dispatchEvent(new CustomEvent("zhai:get", { bubbles: true }));
+    card.removeEventListener("zhai:got", on);
+    if (found?.html) {
+      return { ...clip(paragraphsOf(found.html)), scope: found.truncated ? "preview" : "full", via: found.via };
+    }
+    const rich = card.querySelector(".RichContent-inner .RichText") ?? card.querySelector('.RichContent-inner, [itemprop="text"], .RichText.ztext');
+    if (!rich?.hasChildNodes()) return null;
+    const expanded = isExpanded(card);
+    const text = expanded ? rich.innerText : rich.innerText.replace(/阅读全文\s*$/, "").replace(/^[^:：\n]{1,20}[:：]\s*/, "");
+    return { ...clip(text.split(/\n+/).map((t) => t.trim()).filter(Boolean)), scope: expanded ? "full" : "excerpt", via: "dom" };
+  }
+  var fallbackKeys = /* @__PURE__ */ new WeakMap();
+  function keyOf(card) {
+    const item = cardIdentity(card);
+    if (item) return `${item.type}:${item.id}`;
+    if (!questionRoute(location.pathname)) return null;
+    if (!fallbackKeys.has(card)) fallbackKeys.set(card, `answer:${crypto.randomUUID()}`);
+    return fallbackKeys.get(card);
+  }
+  var BADGE = "zhai-badge";
+  var ANSWER_BADGE_ROW = "zhai-answer-badge-row";
+  function badgeHost(card) {
+    if (questionRoute(location.pathname) && card.matches(ANSWER_CARDS)) {
+      let row = card.querySelector(`:scope > .${ANSWER_BADGE_ROW}`);
+      if (!row) {
+        row = document.createElement("div");
+        row.className = ANSWER_BADGE_ROW;
+      }
+      const author = card.querySelector(":scope > .ContentItem-meta, :scope > .AuthorInfo, :scope > .AnswerItem-authorInfo");
+      const before = author ? author.nextElementSibling : card.querySelector(':scope > .RichContent, :scope > .RichContent-inner, :scope > [itemprop="text"]') ?? card.firstElementChild;
+      if (before !== row && (row.parentElement !== card || row.nextElementSibling !== before)) card.insertBefore(row, before);
+      return row;
+    }
+    return card.querySelector(".ContentItem-title");
+  }
+  function pageCards() {
+    if (questionRoute(location.pathname)) return document.querySelectorAll(ANSWER_CARDS);
+    return [...document.querySelectorAll(FEED_CARDS)].filter((card) => card.querySelector(".ContentItem-title"));
+  }
+  function badgeOf(card) {
+    const host = badgeHost(card);
+    if (!host) return null;
+    let b = card.querySelector(`.${BADGE}`);
+    if (!b) {
+      b = document.createElement("span");
+      b.className = BADGE;
+      b.setAttribute("role", "img");
+      const bar = document.createElement("span");
+      bar.className = "zhai-bar";
+      const weak = document.createElement("i");
+      weak.className = "zhai-weak";
+      const strong = document.createElement("i");
+      strong.className = "zhai-strong";
+      bar.append(weak, strong);
+      const num = document.createElement("span");
+      num.className = "zhai-num";
+      b.append(bar, num);
+    }
+    if (b.parentElement !== host) {
+      const previous = b.parentElement;
+      host.prepend(b);
+      if (previous?.classList.contains(ANSWER_BADGE_ROW)) previous.remove();
+    }
+    return b;
+  }
+  var SCOPE_NOTE = { full: "\u68C0\u6D4B\u8303\u56F4:\u5168\u6587", preview: "\u68C0\u6D4B\u8303\u56F4:\u8BD5\u8BFB\u90E8\u5206(\u4ED8\u8D39\u5185\u5BB9\u672A\u5C55\u5F00)", excerpt: "\u68C0\u6D4B\u8303\u56F4:\u53EA\u6709\u6298\u53E0\u65F6\u663E\u793A\u7684\u6458\u8981,\u6CA1\u80FD\u8BFB\u5230\u5168\u6587" };
+  function paint(card, st) {
+    const b = badgeOf(card);
+    if (!b) return;
+    const num = b.querySelector(".zhai-num"), weak = b.querySelector(".zhai-weak"), strong = b.querySelector(".zhai-strong");
+    b.dataset.state = st.state;
+    b.dataset.level = st.level ?? "";
+    b.dataset.scope = st.scope ?? "";
+    b.dataset.allow = st.allow?.mode ?? "";
+    let pctWeak = 0, pctStrong = 0, label = "", tip = "";
+    if (st.state === "done") {
+      const r = st.result;
+      pctStrong = 100 * r.strongChars / Math.max(1, r.chars);
+      pctWeak = 100 * (r.weakChars + r.strongChars) / Math.max(1, r.chars);
+      label = `${r.pct}% AI`;
+      tip = `${r.sents} \u53E5\u4E2D ${r.flagged} \u53E5\u6709 AI \u4FE1\u53F7(\u5F3A\u4FE1\u53F7 ${r.strong} \u53E5),\u5360\u5DF2\u68C0\u6D4B\u6587\u5B57\u7684 ${r.pct}%\u3002
+\u6574\u4F53\u5206\u7C7B\u5206\u6570 ${r.pAi.toFixed(2)}(\u9608\u503C ${r.aiThr.toFixed(2)},${r.pAi >= r.aiThr ? "\u5224\u4E3A AI" : "\u5224\u4E3A\u4EBA\u7C7B"})\u3002
+${SCOPE_NOTE[st.scope]}${st.total > st.used ? `,\u53EA\u770B\u4E86\u524D ${st.used} \u5B57(\u5171 ${st.total} \u5B57)` : `,${st.used} \u5B57`}\u3002
+\u6709 AI \u4FE1\u53F7\u4E0D\u7B49\u4E8E\u786E\u5B9A\u662F AI \u5199\u7684\u3002` + (st.allow ? `
+${st.allow.text}` : "");
+    } else if (st.state === "verified") {
+      label = "\u5DF2\u6838\u9A8C";
+      tip = `${st.allow.text}
+\u6838\u9A8C\u540D\u5355:${st.allow.link}`;
+    } else if (st.state === "queued") {
+      label = "\u6392\u961F";
+      tip = "\u7B49\u5F85\u68C0\u6D4B";
+    } else if (st.state === "running") {
+      label = "\u68C0\u6D4B\u4E2D";
+      tip = "\u6B63\u5728\u68C0\u6D4B";
+    } else if (st.state === "idle" && port && enabled && st.paragraphs) {
+      label = "\u6392\u961F";
+      tip = "\u7B49\u5F85\u68C0\u6D4B:\u79BB\u5C4F\u5E55\u4E2D\u95F4\u8FD1\u7684\u5148\u68C0\u6D4B";
+      b.dataset.state = "queued";
+    } else if (st.state === "idle") {
+      label = "\u672A\u68C0\u6D4B";
+      tip = idleTip ?? "\u6253\u5F00\u6269\u5C55\u7684\u4FA7\u8FB9\u680F\u540E\u4F1A\u81EA\u52A8\u68C0\u6D4B\u5217\u8868\u91CC\u7684\u6587\u7AE0";
+    } else if (st.state === "skip") {
+      label = st.label;
+      tip = st.tip;
+    } else if (st.state === "error") {
+      label = "\u51FA\u9519";
+      tip = st.tip ?? "\u68C0\u6D4B\u5931\u8D25";
+    }
+    weak.style.width = `${pctWeak}%`;
+    strong.style.width = `${pctStrong}%`;
+    if (num.textContent !== label) num.textContent = label;
+    b.title = tip;
+    b.setAttribute("aria-label", `AI \u68C0\u6D4B:${label}\u3002${tip}`);
+  }
+  var states = /* @__PURE__ */ new Map();
+  var cards = /* @__PURE__ */ new Map();
+  var waiting = [];
+  var port = null;
+  var enabled = true;
+  var idleTip = null;
+  function setState(key, st) {
+    states.set(key, st);
+    for (const el of cards.get(key) ?? []) if (el.isConnected) paint(el, st);
+    reportSoon();
+  }
+  var reportTimer = null;
+  function report() {
+    reportTimer = null;
+    if (!port) return;
+    const page = pageCards();
+    const n = { cards: page.length, read: 0, full: 0, excerpt: 0, done: 0, verified: 0, skip: 0, wait: 0, error: 0, via: {} };
+    for (const key of new Set(Array.from(page, (card) => card.dataset.zhaiKey))) {
+      const st = states.get(key);
+      if (!st) continue;
+      n.read++;
+      if (st.scope === "excerpt") n.excerpt++;
+      else n.full++;
+      if (st.state === "done") n.done++;
+      else if (st.state === "verified") n.verified++;
+      else if (st.state === "skip") n.skip++;
+      else if (st.state === "error") n.error++;
+      else n.wait++;
+      if (st.via) n.via[st.via] = (n.via[st.via] ?? 0) + 1;
+    }
+    try {
+      port.postMessage({ type: "stats", stats: n });
+    } catch {
+    }
+  }
+  function reportSoon() {
+    if (reportTimer == null) reportTimer = setTimeout(report, 400);
+  }
+  function connect(openPort) {
+    if (port) return;
+    let p;
+    try {
+      p = openPort();
+    } catch {
+      return;
+    }
+    if (!p) return;
+    port = p;
+    p.onMessage.addListener((m) => {
+      if (m.type === "hello" || m.type === "enabled") {
+        enabled = m.enabled !== false;
+        idleTip = m.tip ?? null;
+        if (enabled) pump();
+        else idleAll();
+        repaintIdle();
+        reportSoon();
+      } else if (m.type === "hold") {
+        const st = states.get(m.key);
+        if (st && (st.state === "queued" || st.state === "running")) {
+          setState(m.key, { ...st, state: "idle" });
+          if (!waiting.includes(m.key)) waiting.push(m.key);
+        }
+      } else if (m.type === "running") {
+        const st = states.get(m.key);
+        if (st) setState(m.key, { ...st, state: "running", sentAt: Date.now() });
+      } else if (m.type === "allow") {
+        const st = states.get(m.key);
+        if (st) {
+          setState(m.key, { ...st, ...m.mode === "verified" ? { state: "verified" } : {}, allow: { mode: m.mode, text: m.text, link: m.link } });
+          if (m.mode === "verified") pump();
+        }
+      } else if (m.type === "result") {
+        const st = states.get(m.key);
+        if (st) setState(m.key, { ...st, state: "done", level: m.result.level, result: m.result });
+        pump();
+      } else if (m.type === "skip") {
+        const st = states.get(m.key);
+        if (st) setState(m.key, { ...st, state: "skip", label: m.label, tip: m.tip });
+        pump();
+      } else if (m.type === "error") {
+        const st = states.get(m.key);
+        if (st) setState(m.key, { ...st, state: "error", tip: m.message });
+        pump();
+      }
+    });
+    p.onDisconnect.addListener(() => {
+      if (port === p) {
+        port = null;
+        idleTip = null;
+        idleAll();
+        repaintIdle();
+      }
+    });
+  }
+  function repaintIdle() {
+    for (const [key, st] of states) if (st.state === "idle") setState(key, st);
+    for (const card of pageCards()) if (!states.has(card.dataset.zhaiKey) && card.querySelector(`.${BADGE}`)) paint(card, { state: "idle" });
+  }
+  var ANSWER_MS = 12e4;
+  setInterval(() => {
+    let freed = false;
+    const now = Date.now();
+    for (const [key, st] of states) if ((st.state === "queued" || st.state === "running") && now - (st.sentAt ?? now) > ANSWER_MS) {
+      setState(key, { ...st, state: "idle" });
+      if (!waiting.includes(key)) waiting.push(key);
+      freed = true;
+    }
+    if (freed || waiting.length) pump();
+  }, 5e3);
+  function idleAll() {
+    for (const [key, st] of states) if (st.state === "queued" || st.state === "running") {
+      setState(key, { ...st, state: "idle" });
+      if (!waiting.includes(key)) waiting.push(key);
+    }
+  }
+  var MAX_OUT = 2;
+  function distance(key) {
+    let best = Infinity;
+    const mid = innerHeight / 2;
+    for (const el of cards.get(key) ?? []) {
+      if (!el.isConnected) continue;
+      const r = el.getBoundingClientRect();
+      best = Math.min(best, Math.abs((r.top + Math.min(r.bottom, r.top + 200)) / 2 - mid));
+    }
+    return best;
+  }
+  function pump() {
+    if (!port || !enabled) return;
+    let out = 0;
+    for (const st of states.values()) if (st.state === "queued" || st.state === "running") out++;
+    while (out < MAX_OUT && waiting.length) {
+      let bi = 0, bd = Infinity;
+      for (let i = 0; i < waiting.length; i++) {
+        const d = distance(waiting[i]);
+        if (d <= bd) {
+          bd = d;
+          bi = i;
+        }
+      }
+      const key = waiting.splice(bi, 1)[0], st = states.get(key);
+      if (!st || st.state !== "idle") continue;
+      setState(key, { ...st, state: "queued", sentAt: Date.now() });
+      try {
+        port.postMessage({ type: "score", key, paragraphs: st.paragraphs, meta: st.meta });
+        out++;
+      } catch {
+        setState(key, { ...st, state: "idle" });
+        waiting.push(key);
+        return;
+      }
+    }
+  }
+  function prepare(card) {
+    const key = card.dataset.zhaiKey;
+    if (!card.isConnected || !key || states.has(key)) return;
+    const t = readCard(card);
+    if (!t) return;
+    const base = { scope: t.scope, via: t.via, used: t.used, total: t.total, paragraphs: t.paragraphs, meta: cardMeta(card) };
+    const chars = countTextChars(t.paragraphs.join("\n"));
+    if (chars < MIN_TEXT_CHARS) {
+      const scopeNote = t.scope === "excerpt" ? "\u5F53\u524D\u53EA\u8BFB\u5230\u6458\u8981\uFF0C\u5C55\u5F00\u5168\u6587\u540E\u4F1A\u91CD\u65B0\u68C0\u67E5\u3002" : t.scope === "preview" ? "\u5F53\u524D\u53EA\u8BFB\u5230\u8BD5\u8BFB\u90E8\u5206\u3002" : "";
+      setState(key, { ...base, state: "skip", label: SHORT_TEXT_LABEL, tip: shortTextMessage(chars) + scopeNote });
+      return;
+    }
+    setState(key, { ...base, state: "idle" });
+    waiting.push(key);
+    pump();
+  }
+  var near = new IntersectionObserver((entries) => {
+    for (const e of entries) if (e.isIntersecting) {
+      near.unobserve(e.target);
+      prepare(e.target);
+    }
+  }, { rootMargin: "600px 0px 1200px 0px" });
+  function adopt(card) {
+    const host = badgeHost(card);
+    const key = keyOf(card);
+    if (!key) return;
+    const changed = card.dataset.zhaiKey !== key;
+    if (changed) {
+      cards.get(card.dataset.zhaiKey)?.delete(card);
+      card.dataset.zhaiKey = key;
+      if (!cards.has(key)) cards.set(key, /* @__PURE__ */ new Set());
+      cards.get(key).add(card);
+    }
+    const st = states.get(key);
+    if (st?.scope === "excerpt" && st.state !== "queued" && st.state !== "running" && isExpanded(card)) {
+      states.delete(key);
+      prepare(card);
+      return;
+    }
+    if (changed || !host.querySelector(`:scope > .${BADGE}`)) paint(card, st ?? { state: "idle" });
+    if (!st) near.observe(card);
+  }
+  var scanTimer = null;
+  function scan() {
+    scanTimer = null;
+    for (const card of pageCards()) adopt(card);
+    for (const [key, set] of cards) {
+      for (const el of set) if (!el.isConnected) set.delete(el);
+      if (!set.size) cards.delete(key);
+    }
+    reportSoon();
+  }
+  function startZhihuFeed(openPort) {
+    new MutationObserver(() => {
+      if (scanTimer == null) scanTimer = setTimeout(scan, 300);
+    }).observe(document.documentElement, { childList: true, characterData: true, subtree: true });
+    const reconnect2 = () => connect(openPort);
+    scan();
+    reconnect2();
+    return reconnect2;
+  }
+
+  // static/zhihu_feed.css
+  var zhihu_feed_default = `/* The title and badge share a row when both have room. On narrow cards the badge wraps right. */
+.ContentItem-title:has(> .zhai-badge) {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.ContentItem-title:has(> .zhai-badge),
+.ContentItem-title:has(> .zhai-badge) a {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ContentItem-title:has(> .zhai-badge) > :not(.zhai-badge) {
+  flex: 1 1 10rem;
+  min-inline-size: 0;
+  max-inline-size: max-content;
+}
+.ContentItem-title > .zhai-badge { order: 1; margin-block-start: 4px; margin-inline-start: auto; }
+
+/* Question pages have native author controls. Give the badge its own right-aligned line. */
+.zhai-answer-badge-row { display: flex; justify-content: flex-end; clear: both; margin-block-start: 4px; }
+
+.zhai-badge {
+  --zhai-fg: #6b7280; --zhai-track: #e5e7eb; --zhai-bd: #d9dce1; --zhai-bg: #ffffff; --zhai-weak: #e0a021; --zhai-strong: #d5392c;
+  display: inline-flex; flex: none; align-items: center; gap: 6px; box-sizing: border-box;
+  height: 20px; padding: 0 7px; border: 1px solid var(--zhai-bd); border-radius: 10px; background: var(--zhai-bg);
+  font: 500 11px/1 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; color: var(--zhai-fg);
+  font-variant-numeric: tabular-nums; white-space: nowrap; cursor: default; user-select: none;
+}
+html[data-theme="dark"] .zhai-badge { --zhai-fg: #9aa0a8; --zhai-track: #3a3d42; --zhai-bd: #3a3d42; --zhai-bg: #1f2125; --zhai-weak: #d79a2b; --zhai-strong: #e5584c; }
+.zhai-bar { position: relative; width: 44px; height: 6px; border-radius: 3px; background: var(--zhai-track); overflow: hidden; }
+.zhai-bar i { position: absolute; left: 0; top: 0; bottom: 0; width: 0; transition: width .3s; }
+.zhai-weak { background: var(--zhai-weak); }
+.zhai-strong { background: var(--zhai-strong); }
+.zhai-num { min-width: 26px; text-align: right; }
+/* Levels: the model's whole-text verdict is AI / some sentences flagged / nothing notable. */
+.zhai-badge[data-level="ai"] { --zhai-fg: #b3261e; --zhai-bd: #e9a59f; --zhai-bg: #fdeceb; }
+.zhai-badge[data-level="some"] { --zhai-fg: #8a5200; --zhai-bd: #ecc98a; --zhai-bg: #fff6e2; }
+.zhai-badge[data-level="clear"] { --zhai-fg: #2f6f3e; }
+html[data-theme="dark"] .zhai-badge[data-level="ai"] { --zhai-fg: #ff9a90; --zhai-bd: #7a3530; --zhai-bg: #3a1f1d; }
+html[data-theme="dark"] .zhai-badge[data-level="some"] { --zhai-fg: #f0b95a; --zhai-bd: #6b5220; --zhai-bg: #33290f; }
+html[data-theme="dark"] .zhai-badge[data-level="clear"] { --zhai-fg: #7fcf93; }
+/* Not scored yet: quiet, no bar fill. */
+.zhai-badge[data-state="idle"], .zhai-badge[data-state="skip"], .zhai-badge[data-state="queued"] { opacity: .6; }
+.zhai-badge[data-state="idle"] .zhai-bar, .zhai-badge[data-state="skip"] .zhai-bar, .zhai-badge[data-state="error"] .zhai-bar { display: none; }
+.zhai-badge[data-state="running"] .zhai-bar { background: linear-gradient(90deg, var(--zhai-track) 0 40%, var(--zhai-fg) 50%, var(--zhai-track) 60% 100%); background-size: 200% 100%; animation: zhai-run 1.1s linear infinite; }
+@keyframes zhai-run { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) { .zhai-badge[data-state="running"] .zhai-bar { animation: none; } .zhai-bar i { transition: none; } }
+/* On the reviewed allowlist: not scored, a check mark instead of the bar. */
+.zhai-badge[data-state="verified"] { --zhai-fg: #2f6f3e; --zhai-bd: #a9d3b4; --zhai-bg: #ecf7ef; }
+html[data-theme="dark"] .zhai-badge[data-state="verified"] { --zhai-fg: #7fcf93; --zhai-bd: #2f5a3a; --zhai-bg: #19291e; }
+.zhai-badge[data-state="verified"] .zhai-bar { display: none; }
+.zhai-badge[data-state="verified"] .zhai-num::before, .zhai-badge[data-allow="noted"] .zhai-num::after { content: "\u2713"; font-weight: 700; color: #2f6f3e; }
+.zhai-badge[data-state="verified"] .zhai-num::before { margin-right: 3px; color: inherit; }
+.zhai-badge[data-allow="noted"] .zhai-num::after { margin-left: 3px; }
+html[data-theme="dark"] .zhai-badge[data-allow="noted"] .zhai-num::after { color: #7fcf93; }
+/* Only the collapsed excerpt could be read: dashed outline. */
+.zhai-badge[data-state="done"][data-scope="excerpt"] { border-style: dashed; }
+`;
+
+  // integrations/tampermonkey.css
+  var tampermonkey_default = "#zhihuman-toggle, #zhihuman-panel {\n  position: fixed;\n  right: 20px;\n  z-index: 900;\n  color-scheme: light dark;\n  color: CanvasText;\n  background: Canvas;\n  border: 1px solid GrayText;\n  border-radius: 10px;\n  box-shadow: 0 4px 20px #0002;\n  font: 14px/1.4 system-ui, sans-serif;\n}\n#zhihuman-toggle {\n  bottom: 24px;\n  padding: 8px 12px;\n  cursor: pointer;\n}\n#zhihuman-panel {\n  bottom: 72px;\n  width: min(27rem, calc(100vw - 40px));\n  overflow: hidden;\n}\n#zhihuman-panel[hidden] { display: none; }\n#zhihuman-panel > p { margin: 0; padding: 8px 12px; }\n#zhihuman-panel > iframe {\n  display: block;\n  width: 100%;\n  height: min(20rem, 65vh);\n  border: 0;\n}\n";
+
+  // integrations/tampermonkey.js
+  var detector = new URL("detector/?mode=zhihu", "https://sibozhu.github.io/ZhiHuman/");
+  var toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.id = "zhihuman-toggle";
+  toggle.textContent = "\u4EBA\u4E4E";
+  toggle.setAttribute("aria-controls", "zhihuman-panel");
+  toggle.setAttribute("aria-expanded", "false");
+  var panel = document.createElement("aside");
+  panel.id = "zhihuman-panel";
+  panel.hidden = true;
+  panel.setAttribute("aria-label", "\u4EBA\u4E4E\u672C\u5730\u68C0\u6D4B");
+  var status = document.createElement("p");
+  status.textContent = "\u6B63\u5728\u8FDE\u63A5\u68C0\u6D4B\u9762\u677F\u2026";
+  panel.append(status);
+  var frame;
+  var bridge;
+  var disconnect;
+  var reconnect = startZhihuFeed(() => {
+    if (!bridge) return null;
+    const port2 = bridge;
+    return {
+      postMessage: (value) => port2.postMessage(value),
+      onMessage: { addListener: (listener) => {
+        port2.onmessage = ({ data }) => {
+          if (data.type === "hello") status.hidden = true;
+          listener(data);
+        };
+      } },
+      onDisconnect: { addListener: (listener) => {
+        disconnect = listener;
+      } }
+    };
+  });
+  toggle.addEventListener("click", () => {
+    panel.hidden = !panel.hidden;
+    toggle.setAttribute("aria-expanded", String(!panel.hidden));
+    if (frame) return;
+    frame = document.createElement("iframe");
+    frame.title = "\u4EBA\u4E4E\u68C0\u6D4B\u6A21\u578B";
+    frame.referrerPolicy = "no-referrer";
+    frame.allow = "webgpu";
+    frame.addEventListener("load", () => {
+      bridge?.close();
+      disconnect?.();
+      const { port1, port2 } = new MessageChannel();
+      bridge = port1;
+      reconnect();
+      frame.contentWindow.postMessage({ type: "zhihuman:connect" }, detector.origin, [port2]);
+    });
+    frame.src = detector.href;
+    panel.append(frame);
+    setTimeout(() => {
+      if (status.hidden) return;
+      status.textContent = "\u68C0\u6D4B\u9762\u677F\u8FDE\u63A5\u8D85\u65F6\uFF0C\u53EF\u5237\u65B0\u77E5\u4E4E\u9875\u9762\u91CD\u8BD5\u3002";
+    }, 8e3);
+  });
+  GM_addStyle(zhihu_feed_default + "\n" + tampermonkey_default);
+  document.body.append(panel, toggle);
+})();

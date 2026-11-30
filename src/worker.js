@@ -19,7 +19,9 @@ const post = (m) => self.postMessage(m);
 async function fetchBytes(name, onProgress) {
   const res = await fetch(MODELS + name);
   if (!res.ok) throw new Error(`无法读取模型文件 ${name}(HTTP ${res.status})。请确认扩展目录下 models/ 中的文件完整。`);
-  const total = Number(res.headers.get("content-length")) || 0;
+  // A hosted server can gzip the response. The stream is decompressed by fetch.
+  const encoding = res.headers.get("content-encoding");
+  const total = !encoding || encoding === "identity" ? Number(res.headers.get("content-length")) : 0;
   if (!res.body || !total) return new Uint8Array(await res.arrayBuffer());
   const out = new Uint8Array(total);
   const reader = res.body.getReader();
@@ -228,7 +230,9 @@ async function init({ forceBackend, allowDownload, prefer, testSources }) {
     // Weights are not in the package: taken from the browser's private storage, downloaded on first use.
     const manifest = await fetchJson("model_manifest.json");
     stopLoading = false;
-    const files = await loadModel(manifest, { allowDownload, prefer, sources: testSources, status: (s) => post({ type: "status", ...s }), isCancelled: () => stopLoading });
+    const load = () => loadModel(manifest, { allowDownload, prefer, sources: testSources, status: (s) => post({ type: "status", ...s }), isCancelled: () => stopLoading });
+    // A hosted detector can be open in multiple tabs that share the same model cache.
+    const files = navigator.locks ? await navigator.locks.request("zhihuman-model", load) : await load();
     tokenizer = new Tokenizer(files.tokenizerJson, files.tokenizerConfig); mapping = null;
     const pre = tokenizer.encode(cfg.prefix).ids;
     if (pre.length !== 2) throw new Error("分词器对空文本的编码与预期不符");
