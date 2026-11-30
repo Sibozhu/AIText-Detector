@@ -16,7 +16,7 @@
 
 | Channel | Use it for | Get started |
 | --- | --- | --- |
-| **Chrome extension** | Check web pages, selections, and Zhihu | [**Download the Chrome ZIP**](https://github.com/Sibozhu/ZhiHuman/releases/download/v0.7.2/zhihuman-chrome.zip)<br>Chrome Web Store coming soon |
+| **Chrome extension** | Check web pages, selections, and Zhihu | [**Install from the Chrome Web Store**](https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio) |
 | **Tampermonkey** | See per-answer badges while browsing Zhihu | [**See how to import the script**](#tampermonkey) |
 | **DSH Web** | Check pasted text in your DSH panel | [**See DSH install commands**](#dsh-web) |
 
@@ -30,11 +30,11 @@ Each channel runs the model in the browser. The first model download is about 1.
 
 ### Chrome extension
 
-1. In Chrome 121 or newer, download and extract the [extension ZIP](https://github.com/Sibozhu/ZhiHuman/releases/download/v0.7.2/zhihuman-chrome.zip).
-2. Open `chrome://extensions`, enable **Developer mode**, select **Load unpacked**, and choose the extracted `dist/` folder.
-3. Open ZhiHuman from the toolbar and select **下载模型** (Download model). You can then check a page, a selection, or pasted text. Keep the side panel open and turn on **知乎卡片自动检测** (Auto-check Zhihu cards) when browsing Zhihu.
+1. In Chrome 121 or newer, open the [Chrome Web Store listing](https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio), select **Add to Chrome**, and confirm.
+2. Open **ZhiHuman** from the Chrome toolbar's extensions menu. In the side panel, select **下载模型** (Download model).
+3. Check a page, a selection, or pasted text. When browsing Zhihu, keep the side panel open and turn on **知乎卡片自动检测** (Auto-check Zhihu cards).
 
-[Full Chrome guide and update steps (Chinese)](https://sibozhu.github.io/ZhiHuman/install/chrome/)
+Chrome automatically updates the store version. [Full Chrome guide (Chinese)](https://sibozhu.github.io/ZhiHuman/install/chrome/) · [Manual ZIP installation (Chinese)](https://sibozhu.github.io/ZhiHuman/install/chrome/#manual-install)
 
 ### Tampermonkey
 
