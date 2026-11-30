@@ -6,6 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/Sibozhu/AIText-Detector/releases/latest/download/ai-text-detector-chrome.zip"><strong>下载 Chrome 扩展</strong></a> ·
+  <a href="https://sibozhu.github.io/AIText-Detector/">项目网站</a> ·
   <a href="https://github.com/Sibozhu/AIText-Detector/releases">版本记录</a> ·
   <a href="README.en.md">English</a>
 </p>
@@ -37,10 +38,19 @@
 
 标记上的百分比表示有 AI 信号的句子占已检测文字的比例。悬停可查看分类分数和信号详情。检测会漏报或误报，适合做阅读参考。要看单条回答的逐句结果，选中它的正文再点击检测。
 
+## 误报与核验名单
+
+如果你能证明某篇内容是人写的，可以申请把它收进[核验名单](https://sibozhu.github.io/AIText-Detector/allowlist/)。审核通过后，扩展遇到这篇内容会显示「已核验」，不再运行检测。侧边栏仍可点**仍然检测**查看模型结果。
+
+- 单篇内容（知乎回答、知乎文章、其他网页）任何人都可以申请，需要附上能核对的证据，比如 2022 年 11 月 30 日以前的存档快照。
+- 作者或网站本人可以申请覆盖自己在某个日期及以前发布的内容，需要证明身份。之后发布的内容照常检测，标记上会注明“作者已核验”。
+- 不熟悉 GitHub 的话，在侧边栏的检测结果下方点「认为是误报？申请核验」，会打开填好网址的申请表。会用 Git 的话，可以直接在 [`allowlist/entries/`](allowlist/entries/) 新建记录并提交 PR。格式和审核规则见 [allowlist/README.md](allowlist/README.md)。
+
 ## 本地推理与隐私
 
 - 网页正文和检测结果留在 Chrome。扩展优先使用 WebGPU，可用时通过 GPU 运行，其他情况下使用 WASM 在 CPU 上运行。
 - 模型下载可在 Hugging Face 和魔搭之间选择并续传。浏览器对下载文件做 SHA-256 校验。可从侧边栏底部删除模型。
+- 核验名单随扩展打包，扩展每天最多从项目网站下载一次最新版本。这个请求不带你正在看的网页，匹配在本机完成。除了模型和核验名单，扩展不发其他网络请求。
 - 点击图标会授权扩展读取当前页面。知乎标记用到 `www.zhihu.com` 的站点权限。只有启用「切换页面时自动检测」才会申请其他网站的访问权限。
 
 ## 从源码构建
@@ -53,7 +63,7 @@ npm run build
 npm test
 ```
 
-`npm run build` 生成可加载的 `dist/`。`npm test` 在 Chrome 中验证问题页逐条检测和滚动加载，并运行哈希与数值转换测试。维护者可运行 `python3 scripts/package.py`，把正式构建打包为 `release/ai-text-detector-chrome.zip`。
+`npm run build` 生成可加载的 `dist/`，核验名单 `allowlist/entries/` 会编进侧边栏。`npm run site` 在 `_site/` 生成项目网站，合并到 `main` 后由 GitHub Actions 发布到 GitHub Pages。`npm test` 检查核验名单的格式与匹配，在 Chrome 中验证问题页逐条检测和滚动加载，并运行哈希与数值转换测试。维护者可运行 `python3 scripts/package.py`，把正式构建打包为 `release/ai-text-detector-chrome.zip`。
 
 遇到问题时，请附 Chrome 版本、扩展版本和复现步骤。 [提交 Issue](https://github.com/Sibozhu/AIText-Detector/issues/new)
 

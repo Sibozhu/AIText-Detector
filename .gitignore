@@ -8,3 +8,4 @@
 /models_ms/*.bin
 *.safetensors
 .DS_Store
+/_site/

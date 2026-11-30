@@ -2,12 +2,15 @@
 // them one at a time on the shared worker and sends back a small summary per card.
 import { makeChunks } from "./chunk.js";
 import { countTextChars, MIN_TEXT_CHARS, SHORT_TEXT_LABEL, shortTextMessage } from "./text_length.js";
+import { describeMatch } from "./allowlist.js";
 
 const CHUNK = 800;
 const CACHE_MAX = 500;
 const SOME_PCT = 10; // share of flagged text at which a card not judged AI is still marked amber (this extension's own cut-off)
+// A card key ("answer:123", "article:456") as the allowlist files the same content.
+const allowKey = (key) => { const m = /^(answer|article):(\d+)$/.exec(key); return m ? `zhihu-${m[1]}:${m[2]}` : null; };
 
-export function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds, isEnabled, onStats, bilingual, disabledTip }) {
+export function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds, isEnabled, onStats, bilingual, disabledTip, allowlist, allowLink }) {
   const ports = new Set();
   const queue = [];           // { port, key, chunks }
   const cache = new Map();    // key|length -> result summary
@@ -77,6 +80,11 @@ export function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds, i
       if (m?.type === "stats" && m.stats) { onStats?.(port.sender?.tab?.id, m.stats); return; }
       if (m?.type !== "score" || typeof m.key !== "string" || !Array.isArray(m.paragraphs)) return;
       if (!isEnabled()) { send(port, { type: "hold", key: m.key }); return; } // never leave a request unanswered
+      // Reviewed content is not scored; a reviewed author's newer content is scored with a note.
+      const meta = m.meta && typeof m.meta === "object" ? m.meta : {};
+      const hit = allowlist?.()?.match({ key: allowKey(m.key), author: typeof meta.author === "string" ? meta.author : null, published: meta.published ?? null });
+      if (hit) send(port, { type: "allow", key: m.key, mode: hit.mode, text: describeMatch(hit), link: allowLink?.(hit.entry.id) ?? "" });
+      if (hit?.mode === "verified") return;
       const paragraphs = m.paragraphs.map(String);
       const chars = countTextChars(paragraphs.join("\n"));
       if (chars < MIN_TEXT_CHARS) {

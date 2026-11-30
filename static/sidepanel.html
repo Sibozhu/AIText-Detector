@@ -60,6 +60,14 @@
 <p id="status" role="status" aria-live="polite"></p>
 <progress id="progress" max="1" value="0" hidden></progress>
 
+<section id="allow-box" hidden>
+  <p id="allow-text"></p>
+  <div class="row">
+    <a id="allow-link" target="_blank" rel="noopener">查看核验记录</a>
+    <button id="btn-anyway" hidden>仍然检测</button>
+  </div>
+</section>
+
 <section id="summary" hidden>
   <div class="sum-top">
     <div class="sum-text">
@@ -80,6 +88,7 @@
   <p id="sum-doc" class="muted"></p>
   <p id="sum-scope" class="muted"></p>
   <p id="sum-hl" class="muted" hidden></p>
+  <a id="sum-report" class="report" target="_blank" rel="noopener" hidden title="在浏览器里打开 GitHub 上的公开申请表,会自动填好这个网址和标题">认为是误报？申请核验</a>
 </section>
 
 <ol id="chunks"></ol>
@@ -97,6 +106,7 @@
       <li id="foot-chunk"></li>
       <li id="foot-src"></li>
       <li>高亮只在你的浏览器里显示,不改动网页内容。点侧边栏里的句子可以在网页中定位。</li>
+      <li id="foot-allow"></li>
       <li>请不要把这里的结果当作指控任何人的依据。</li>
     </ul>
     <button id="btn-model-del" hidden>删除已下载的模型</button>

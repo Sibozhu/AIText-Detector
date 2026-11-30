@@ -1,0 +1,85 @@
+# 核验名单
+
+模型会把一些人写的文章误判为有 AI 信号。如果你能证明某篇内容是人写的，可以把它加进核验名单。审核通过后，扩展遇到这篇内容会显示「已核验」，不再显示 AI 信号比例。
+
+名单是公开的，每条记录一个 JSON 文件，放在 [`entries/`](entries/) 里。网站上可以浏览：[核验名单](https://sibozhu.github.io/AIText-Detector/allowlist/)。
+
+扩展把名单打包在安装包里，并且每天最多从网站下载一次最新版本。匹配在你的浏览器里完成，你正在看的网址不会被发送出去。
+
+## 怎么申请
+
+- **不熟悉 GitHub：** 填写 [核验申请表](https://github.com/Sibozhu/AIText-Detector/issues/new?template=allowlist.yml)，维护者审核后代你添加。在扩展侧边栏的检测结果下方点「认为是误报？申请核验」，会自动填好网址和标题。
+- **会提 PR：** 在 `entries/` 里新建一个文件，然后提交 Pull Request。下面是格式说明。
+
+申请会公开显示在 GitHub 上，包括网址和你提交的证据。
+
+## 选择类型
+
+| type | 适用范围 | target 写什么 | 谁可以提交 |
+| --- | --- | --- | --- |
+| `zhihu-answer` | 一条知乎回答 | 回答 id，即网址 `/answer/` 后面的数字 | 任何人 |
+| `zhihu-article` | 一篇知乎专栏文章 | 文章 id，即 `zhuanlan.zhihu.com/p/` 后面的数字 | 任何人 |
+| `url` | 其他网站上的一篇文章 | 文章网址 | 任何人 |
+| `zhihu-author` | 一位知乎作者 `covers_until` 及以前发布的回答和文章 | 个人主页 `zhihu.com/people/` 后面那一段 | 作者本人 |
+| `site` | 一个网站或栏目 `covers_until` 及以前发布的文章 | 网站或栏目网址 | 作者或站长本人 |
+
+作者和网站类的记录只覆盖 `covers_until` 当天及以前发布的内容。之后发布的内容照常检测，标记上只会附带说明“作者已核验”。如果页面上读不到发布日期，也照常检测。
+
+## 什么证据有用
+
+`evidence` 至少一条，最多十条。每条包含网址 `url` 和一句说明 `note`。证据要能让陌生人自己核对，例如：
+
+- 2022 年 11 月 30 日（ChatGPT 发布）以前的存档快照，比如 [Wayback Machine](https://web.archive.org/)。`reason` 写 `published-before-llm`。
+- 写作过程记录：草稿的版本历史、仓库提交记录、手稿照片。`reason` 写 `manual-review`。
+- 作者本人申请，并按下一节的方法证明了身份。`reason` 写 `author-verified`。
+
+只说“这是我自己写的”不算证据。
+
+## 证明身份
+
+`zhihu-author` 和 `site` 必须写 `ownership`。
+
+- **`well-known`（只用于自己的域名）：** 在站点上放一个 `https://你的域名/.well-known/aitext-detector.txt`，内容写一行 `github: 你的GitHub用户名`。CI 会自动检查。
+- **`profile`：** 在 `proof_url` 指向的页面上写 `aitext-detector:你的GitHub用户名`，比如知乎个人简介或博客的“关于”页。维护者会人工检查，合并后可以删掉。
+
+## 文件格式
+
+文件名是 `<id>.json`，`id` 用小写字母、数字、`.`、`_`、`-`，建议写成 `类型-目标`。[`examples/`](examples/) 里有三个完整示例，[`schema.json`](schema.json) 可以让编辑器给出提示。
+
+```json
+{
+  "$schema": "../schema.json",
+  "id": "zhihu-answer-123456789",
+  "type": "zhihu-answer",
+  "target": "123456789",
+  "title": "回答所在问题的标题",
+  "reason": "published-before-llm",
+  "evidence": [
+    { "url": "https://web.archive.org/web/2021/https://www.zhihu.com/question/987654321/answer/123456789", "note": "2021 年的存档快照" }
+  ],
+  "submitted_by": "你的GitHub用户名",
+  "submitted_at": "2026-11-30"
+}
+```
+
+| 字段 | 必填 | 说明 |
+| --- | --- | --- |
+| `submitted_by` | 是 | 你的 GitHub 用户名，必须和 PR 作者一致 |
+| `submitted_at` | 是 | 提交日期，`YYYY-MM-DD` |
+| `covers_until` | 作者、网站必填 | 覆盖这一天及以前发布的内容，不能晚于 `submitted_at` |
+| `ownership` | 作者、网站必填 | `{ "method": "well-known" }` 或 `{ "method": "profile", "proof_url": "..." }` |
+| `note` | 否 | 给审核者的补充说明，不超过 500 字 |
+
+提交前可以在本地检查：
+
+```bash
+node scripts/allowlist.mjs check
+```
+
+## 审核和撤销
+
+- PR 上的检查会核对格式、重复记录、提交人是否与 PR 作者一致，以及 `well-known` 文件。检查通过后由维护者审核证据，合并即生效。
+- 合并后，网站会自动更新。扩展最晚一天内拿到新名单，下一个版本也会把它打包进去。
+- 如果发现记录有问题，任何人都可以提 PR，给它加上 `"revoked": { "date": "YYYY-MM-DD", "reason": "撤销原因" }`。记录不会删除，历史保留在网站和 Git 里。
+
+核验只说明“有证据表明这篇是人写的”，不代表对内容质量或观点的认可。

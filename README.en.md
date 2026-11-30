@@ -6,6 +6,7 @@
 
 <p align="center">
   <a href="https://github.com/Sibozhu/AIText-Detector/releases/latest/download/ai-text-detector-chrome.zip"><strong>Download the Chrome extension</strong></a> ·
+  <a href="https://sibozhu.github.io/AIText-Detector/">Website</a> ·
   <a href="https://github.com/Sibozhu/AIText-Detector/releases">Release notes</a> ·
   <a href="README.md">简体中文</a>
 </p>
@@ -31,10 +32,19 @@ Checking requires at least **200 letters or digits**, including Han characters. 
 
 The percentage is the share of checked text covered by flagged sentences. Use the result as a reading aid. The model can miss AI writing and flag human writing. Select a single answer's text and check the page to see sentence-level details.
 
+## False positives and the reviewed allowlist
+
+If you can show that a piece of writing is human-written, you can ask to add it to the [reviewed allowlist](https://sibozhu.github.io/AIText-Detector/allowlist/). Once a maintainer approves it, the extension shows **已核验** (Verified) for that content instead of running the model. The side panel still offers **仍然检测** (Check anyway).
+
+- Anyone can nominate a single answer, article, or web page. The request needs evidence others can check, such as an archived copy from before November 30, 2022.
+- Authors and site owners can cover their own writing up to a cut-off date after proving ownership. Later writing is still checked, and its badge notes that the author was reviewed.
+- Below a page result, the side panel links to a prefilled request form. You can also add a file under [`allowlist/entries/`](allowlist/entries/) and open a pull request. See [allowlist/README.md](allowlist/README.md) (in Chinese) for the format and review rules.
+
 ## Local inference and privacy
 
 - Page text and results stay in Chrome. The extension uses WebGPU when available and falls back to WASM on the CPU.
 - Model downloads can switch between Hugging Face and ModelScope and resume after an interruption. Chrome verifies the files with SHA-256. You can remove the model from the side panel.
+- The allowlist ships with the extension. The extension also downloads the latest copy from the project website at most once a day. The request does not include the page you are reading, and matching happens locally. Apart from the model and the allowlist, the extension makes no network requests.
 - The toolbar action grants access to the current page. Zhihu badges use permission for `www.zhihu.com`. The extension requests access to other sites when you enable automatic checking on tab switches.
 
 ## Build from source
@@ -47,7 +57,7 @@ npm run build
 npm test
 ```
 
-The build produces an unpacked extension in `dist/`. The tests cover question-page badges, scroll loading, hashing, and numeric conversion. To package a production build, run `python3 scripts/package.py` to create `release/ai-text-detector-chrome.zip`.
+The build produces an unpacked extension in `dist/` and compiles the allowlist in `allowlist/entries/` into the side panel. `npm run site` writes the project website to `_site/`; GitHub Actions publishes it to GitHub Pages after a merge to `main`. The tests cover the allowlist, question-page badges, scroll loading, hashing, and numeric conversion. To package a production build, run `python3 scripts/package.py` to create `release/ai-text-detector-chrome.zip`.
 
 Include your Chrome version, extension version, and steps to reproduce when reporting a bug. [Open an issue](https://github.com/Sibozhu/AIText-Detector/issues/new)
 

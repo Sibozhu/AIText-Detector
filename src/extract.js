@@ -1,6 +1,6 @@
 // Injected into the page on demand. Returns the text to analyse; nothing leaves the browser.
 import { Readability } from "@mozilla/readability";
-import { ANSWER_CARDS, questionRoute } from "./zhihu_cards.js";
+import { ANSWER_CARDS, cardMeta, questionRoute } from "./zhihu_cards.js";
 
 const BLOCK = "p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,td,figcaption";
 
@@ -49,7 +49,34 @@ function markRoot(el, kind = "") {
   (el && el.nodeType === 1 ? el : document.body).setAttribute(ROOT_ATTR, kind);
 }
 
+// When the page says it was published, and on zhihu who wrote it, for matching the reviewed allowlist.
+function pageMeta(root) {
+  const zhihu = root?.closest?.(".ContentItem") ?? document.querySelector(".Post-Main, .Post-Header");
+  if (zhihu && /(^|\.)zhihu\.com$/.test(location.hostname)) return cardMeta(zhihu);
+  const attr = (sel) => document.querySelector(sel)?.getAttribute("content") || null;
+  let published = attr('meta[property="article:published_time"]') ?? attr('meta[itemprop="datePublished"]')
+    ?? attr('meta[name="publishdate"]') ?? attr('meta[name="pubdate"]') ?? null;
+  if (!published) {
+    for (const s of document.querySelectorAll('script[type="application/ld+json"]')) {
+      let d; try { d = JSON.parse(s.textContent); } catch { continue; }
+      const found = [d, ...(Array.isArray(d) ? d : []), ...(Array.isArray(d?.["@graph"]) ? d["@graph"] : [])].find((o) => typeof o?.datePublished === "string");
+      if (found) { published = found.datePublished; break; }
+    }
+  }
+  if (!published && location.hostname === "mp.weixin.qq.com") {
+    const m = /(\d{4})年(\d{1,2})月(\d{1,2})日/.exec(document.querySelector("#publish_time")?.textContent ?? "");
+    if (m) published = `${m[1]}-${m[2].padStart(2, "0")}-${m[3].padStart(2, "0")}`;
+  }
+  return { author: null, published };
+}
+
 function extract() {
+  const r = extractText();
+  if (r.source === "selection" || r.list !== undefined) return r;
+  return { ...r, ...pageMeta(document.querySelector(`[${ROOT_ATTR}]`)) };
+}
+
+function extractText() {
   const selection = window.getSelection?.();
   const sel = String(selection ?? "").trim();
   const base = { title: document.title, url: location.href };
