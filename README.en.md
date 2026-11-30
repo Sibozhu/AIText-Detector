@@ -5,10 +5,14 @@
 </div>
 
 <p align="center">
-  <a href="https://github.com/Sibozhu/ZhiHuman/releases/download/v0.7.2/zhihuman-chrome.zip"><strong>Download the Chrome extension v0.7.2</strong></a> ·
+  <a href="https://github.com/Sibozhu/ZhiHuman/releases/download/v0.7.2/zhihuman-chrome.zip"><strong>Download the Chrome extension</strong></a> ·
   <a href="https://sibozhu.github.io/ZhiHuman/">Website</a> ·
   <a href="https://github.com/Sibozhu/ZhiHuman/releases">Release notes</a> ·
   <a href="README.md">简体中文</a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.7.2"><img src="https://img.shields.io/badge/Release-v0.7.2-2ea44f" alt="Chrome extension v0.7.2"></a>
 </p>
 
 <p align="center"><img src="docs/zhihu-question.png" width="900" alt="A Zhihu question demo with badges below each answer header and a Too short label on the third answer"></p>
