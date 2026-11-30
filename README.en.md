@@ -1,13 +1,13 @@
 <div align="center">
-  <img src="static/icons/icon128.png" width="76" height="76" alt="AIText-Detector icon">
-  <h1>AIText-Detector</h1>
+  <img src="static/icons/icon128.png" width="76" height="76" alt="ZhiHuman icon">
+  <h1>ZhiHuman</h1>
   <p><strong>Explore AI-writing signals in web text, locally in Chrome.</strong></p>
 </div>
 
 <p align="center">
-  <a href="https://github.com/Sibozhu/AIText-Detector/releases/latest/download/ai-text-detector-chrome.zip"><strong>Download the Chrome extension</strong></a> ·
-  <a href="https://sibozhu.github.io/AIText-Detector/">Website</a> ·
-  <a href="https://github.com/Sibozhu/AIText-Detector/releases">Release notes</a> ·
+  <a href="https://github.com/Sibozhu/ZhiHuman/releases/latest/download/ai-text-detector-chrome.zip"><strong>Download the Chrome extension</strong></a> ·
+  <a href="https://sibozhu.github.io/ZhiHuman/">Website</a> ·
+  <a href="https://github.com/Sibozhu/ZhiHuman/releases">Release notes</a> ·
   <a href="README.md">简体中文</a>
 </p>
 
@@ -17,7 +17,7 @@
 
 ## Quick start
 
-1. In Chrome 121 or newer, download and extract the [latest ZIP](https://github.com/Sibozhu/AIText-Detector/releases/latest/download/ai-text-detector-chrome.zip).
+1. In Chrome 121 or newer, download and extract the [latest ZIP](https://github.com/Sibozhu/ZhiHuman/releases/latest/download/ai-text-detector-chrome.zip).
 2. Open `chrome://extensions`, enable **Developer mode**, choose **Load unpacked**, and select the extracted `dist/` folder.
 3. Open the extension's side panel from the toolbar and select **下载模型** (Download model). The first download is about 1.27 GB. The converted model uses about 653 MB of browser storage.
 4. Open an article and select **检测当前页面** (Check this page). You can also select part of a page or paste text in the panel. The extension highlights sentences with AI-writing signals. The current interface is in Chinese.
@@ -34,7 +34,7 @@ The percentage is the share of checked text covered by flagged sentences. Use th
 
 ## False positives and the reviewed allowlist
 
-If you can show that a piece of writing is human-written, you can ask to add it to the [reviewed allowlist](https://sibozhu.github.io/AIText-Detector/allowlist/). Once a maintainer approves it, the extension shows **已核验** (Verified) for that content instead of running the model. The side panel still offers **仍然检测** (Check anyway).
+If you can show that a piece of writing is human-written, you can ask to add it to the [reviewed allowlist](https://sibozhu.github.io/ZhiHuman/allowlist/). Once a maintainer approves it, the extension shows **已核验** (Verified) for that content instead of running the model. The side panel still offers **仍然检测** (Check anyway).
 
 - Anyone can nominate a single answer, article, or web page. The request needs evidence others can check, such as an archived copy from before November 30, 2022.
 - Authors and site owners can cover their own writing up to a cut-off date after proving ownership. Later writing is still checked, and its badge notes that the author was reviewed.
@@ -47,7 +47,7 @@ If you can show that a piece of writing is human-written, you can ask to add it 
 - The allowlist ships with the extension. The extension also downloads the latest copy from the project website at most once a day. The request does not include the page you are reading, and matching happens locally. Apart from the model and the allowlist, the extension makes no network requests.
 - The toolbar action grants access to the current page. Zhihu badges use permission for `www.zhihu.com`. The extension requests access to other sites when you enable automatic checking on tab switches.
 
-[Privacy policy (Chinese)](https://sibozhu.github.io/AIText-Detector/privacy/)
+[Privacy policy (Chinese)](https://sibozhu.github.io/ZhiHuman/privacy/)
 
 ## Build from source
 
@@ -61,7 +61,7 @@ npm test
 
 The build produces an unpacked extension in `dist/` and compiles the allowlist in `allowlist/entries/` into the side panel. `npm run site` builds the preview into `_site/`. GitHub Pages publishes from `docs/` on `main`. For website or allowlist updates, a maintainer runs `npm run site:docs` and includes the generated files in the pull request before merging. The tests cover the allowlist, question-page badges, scroll loading, hashing, and numeric conversion. To package a production build, run `python3 scripts/package.py` to create `release/ai-text-detector-chrome.zip`.
 
-Include your Chrome version, extension version, and steps to reproduce when reporting a bug. [Open an issue](https://github.com/Sibozhu/AIText-Detector/issues/new)
+Include your Chrome version, extension version, and steps to reproduce when reporting a bug. [Open an issue](https://github.com/Sibozhu/ZhiHuman/issues/new)
 
 ## License
 

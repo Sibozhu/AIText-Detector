@@ -1,18 +1,18 @@
 <div align="center">
-  <img src="static/icons/icon128.png" width="76" height="76" alt="AIText-Detector 图标">
-  <h1>AIText-Detector</h1>
+  <img src="static/icons/icon128.png" width="76" height="76" alt="人乎图标">
+  <h1>人乎</h1>
   <p><strong>在 Chrome 本地查看网页文字的 AI 写作信号。</strong></p>
 </div>
 
 <p align="center">
-  <a href="https://github.com/Sibozhu/AIText-Detector/releases/latest/download/ai-text-detector-chrome.zip"><strong>下载 Chrome 扩展</strong></a> ·
-  <a href="https://sibozhu.github.io/AIText-Detector/">项目网站</a> ·
-  <a href="https://github.com/Sibozhu/AIText-Detector/releases">版本记录</a> ·
+  <a href="https://github.com/Sibozhu/ZhiHuman/releases/latest/download/ai-text-detector-chrome.zip"><strong>下载 Chrome 扩展</strong></a> ·
+  <a href="https://sibozhu.github.io/ZhiHuman/">项目网站</a> ·
+  <a href="https://github.com/Sibozhu/ZhiHuman/releases">版本记录</a> ·
   <a href="README.en.md">English</a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Sibozhu/AIText-Detector/releases/latest"><img src="https://img.shields.io/github/v/release/Sibozhu/AIText-Detector?label=Release" alt="最新版本"></a>
+  <a href="https://github.com/Sibozhu/ZhiHuman/releases/latest"><img src="https://img.shields.io/github/v/release/Sibozhu/ZhiHuman?label=Release" alt="最新版本"></a>
   <img src="https://img.shields.io/badge/Chrome-121%2B-4285F4" alt="Chrome 121 或更新版本">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636" alt="MIT 许可证"></a>
 </p>
@@ -23,9 +23,9 @@
 
 ## 快速开始
 
-1. 用 Chrome 121 或更新版本，下载并解压 [最新安装包](https://github.com/Sibozhu/AIText-Detector/releases/latest/download/ai-text-detector-chrome.zip)。
+1. 用 Chrome 121 或更新版本，下载并解压 [最新安装包](https://github.com/Sibozhu/ZhiHuman/releases/latest/download/ai-text-detector-chrome.zip)。
 2. 打开 `chrome://extensions`，开启**开发者模式**，点击**加载已解压的扩展程序**，选择解压后的 `dist/`。
-3. 点击工具栏中的 AIText-Detector 图标打开侧边栏，再点击**下载模型**。首次下载约 1.27 GB，转换后约占用 653 MB 浏览器存储。
+3. 点击工具栏中的扩展图标打开侧边栏，再点击**下载模型**。首次下载约 1.27 GB，转换后约占用 653 MB 浏览器存储。
 4. 打开文章后点击**检测当前页面**。也可以选中文字，或把文本粘贴到侧边栏。扩展会标出检测到 AI 写作信号的句子。
 
 **更新扩展**时，把新版 `dist/` 放到原安装目录，再到 `chrome://extensions` 重新加载扩展。更新后刷新已打开的知乎页面。
@@ -40,7 +40,7 @@
 
 ## 误报与核验名单
 
-如果你能证明某篇内容是人写的，可以申请把它收进[核验名单](https://sibozhu.github.io/AIText-Detector/allowlist/)。审核通过后，扩展遇到这篇内容会显示「已核验」，不再运行检测。侧边栏仍可点**仍然检测**查看模型结果。
+如果你能证明某篇内容是人写的，可以申请把它收进[核验名单](https://sibozhu.github.io/ZhiHuman/allowlist/)。审核通过后，扩展遇到这篇内容会显示「已核验」，不再运行检测。侧边栏仍可点**仍然检测**查看模型结果。
 
 - 单篇内容（知乎回答、知乎文章、其他网页）任何人都可以申请，需要附上能核对的证据，比如 2022 年 11 月 30 日以前的存档快照。
 - 作者或网站本人可以申请覆盖自己在某个日期及以前发布的内容，需要证明身份。之后发布的内容照常检测，标记上会注明“作者已核验”。
@@ -53,7 +53,7 @@
 - 核验名单随扩展打包，扩展每天最多从项目网站下载一次最新版本。这个请求不带你正在看的网页，匹配在本机完成。除了模型和核验名单，扩展不发其他网络请求。
 - 点击图标会授权扩展读取当前页面。知乎标记用到 `www.zhihu.com` 的站点权限。只有启用「切换页面时自动检测」才会申请其他网站的访问权限。
 
-[隐私政策](https://sibozhu.github.io/AIText-Detector/privacy/)
+[隐私政策](https://sibozhu.github.io/ZhiHuman/privacy/)
 
 ## 从源码构建
 
@@ -67,7 +67,7 @@ npm test
 
 `npm run build` 生成可加载的 `dist/`，核验名单 `allowlist/entries/` 会编进侧边栏。`npm run site` 在 `_site/` 生成预览。网站从 `main` 的 `docs/` 发布。更新网站或核验名单时，维护者运行 `npm run site:docs` 并将生成的文件纳入 PR，合并后 GitHub Pages 会发布。`npm test` 检查核验名单的格式与匹配，在 Chrome 中验证问题页逐条检测和滚动加载，并运行哈希与数值转换测试。维护者可运行 `python3 scripts/package.py`，把正式构建打包为 `release/ai-text-detector-chrome.zip`。
 
-遇到问题时，请附 Chrome 版本、扩展版本和复现步骤。 [提交 Issue](https://github.com/Sibozhu/AIText-Detector/issues/new)
+遇到问题时，请附 Chrome 版本、扩展版本和复现步骤。 [提交 Issue](https://github.com/Sibozhu/ZhiHuman/issues/new)
 
 ## 许可证
 
