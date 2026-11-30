@@ -441,7 +441,7 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
     if (result?.list !== undefined) {
       const s = feedStats.get(tabId);
       const scope = result.listKind === "question"
-        ? `这是知乎问题页，已加载 ${result.list} 条回答。检测结果显示在各回答的作者信息旁。`
+        ? `这是知乎问题页，已加载 ${result.list} 条回答。检测标签在各回答的作者信息下方靠右显示。`
         : `这是知乎列表页,有 ${result.list} 篇:每篇的结果显示在标题右侧的标记上,不在这里汇总。`;
       finish(scope + (feedOn ? (s ? "" : "如果页面没有显示检测标记，请刷新知乎页面。") : "「知乎卡片自动检测」当前已关闭。")
         + "要查看某一条的逐句结果，请选中它的正文再点检测。");

@@ -1,8 +1,29 @@
-/* AI-detection badge at the right of a zhihu card title. Floated, so a long title wraps around it. */
+/* The title and badge share a row when both have room. On narrow cards the badge wraps right. */
+.ContentItem-title:has(> .zhai-badge) {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.ContentItem-title:has(> .zhai-badge),
+.ContentItem-title:has(> .zhai-badge) a {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ContentItem-title:has(> .zhai-badge) > :not(.zhai-badge) {
+  flex: 1 1 10rem;
+  min-inline-size: 0;
+  max-inline-size: max-content;
+}
+.ContentItem-title > .zhai-badge { order: 1; margin-block-start: 4px; margin-inline-start: auto; }
+
+/* Question pages have native author controls. Give the badge its own right-aligned line. */
+.zhai-answer-badge-row { display: flex; justify-content: flex-end; clear: both; margin-block-start: 4px; }
+
 .zhai-badge {
   --zhai-fg: #6b7280; --zhai-track: #e5e7eb; --zhai-bd: #d9dce1; --zhai-bg: #ffffff; --zhai-weak: #e0a021; --zhai-strong: #d5392c;
-  float: right; display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box;
-  height: 20px; margin: 4px 0 0 12px; padding: 0 7px; border: 1px solid var(--zhai-bd); border-radius: 10px; background: var(--zhai-bg);
+  display: inline-flex; flex: none; align-items: center; gap: 6px; box-sizing: border-box;
+  height: 20px; padding: 0 7px; border: 1px solid var(--zhai-bd); border-radius: 10px; background: var(--zhai-bg);
   font: 500 11px/1 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; color: var(--zhai-fg);
   font-variant-numeric: tabular-nums; white-space: nowrap; cursor: default; user-select: none;
 }

@@ -1,10 +1,10 @@
-// Test the question page, scrolling, and per-answer messaging without downloading a model.
+// Test per-answer messaging and badge layout in Chrome without downloading a model.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import puppeteer from "puppeteer";
 import { answerHtml, answerParagraphs, answers, questionHtml, questionUrl } from "./question-fixture.mjs";
 
-const bundle = (name) => readFileSync(new URL(`../dist/${name}.js`, import.meta.url), "utf8");
+const bundle = (name) => readFileSync(new URL(`../dist/${name}`, import.meta.url), "utf8");
 const later = { ...answers[1], id: 204, name: "稍后加载" };
 const browser = await puppeteer.launch({ headless: true, args: ["--no-sandbox"] });
 try {
@@ -33,9 +33,9 @@ try {
     };
     chrome.runtime = { id: "fixture", connect: () => port, onMessage: { addListener() {} } };
   });
-  await page.addStyleTag({ content: readFileSync(new URL("../dist/zhihu_feed.css", import.meta.url), "utf8") });
-  for (const name of ["zhihu_main", "zhihu_feed", "extract"]) await page.addScriptTag({ content: bundle(name) });
-  await page.waitForFunction(() => document.querySelectorAll('.ContentItem-meta > .zhai-badge[data-state="done"], .ContentItem-meta > .zhai-badge[data-state="verified"]').length === 2);
+  await page.addStyleTag({ content: bundle("zhihu_feed.css") });
+  for (const name of ["zhihu_main.js", "zhihu_feed.js", "extract.js"]) await page.addScriptTag({ content: bundle(name) });
+  await page.waitForFunction(() => document.querySelectorAll('.zhai-answer-badge-row > .zhai-badge[data-state="done"], .zhai-answer-badge-row > .zhai-badge[data-state="verified"]').length === 2);
   assert.equal(await page.$eval('[name="203"] .zhai-badge', (b) => b.textContent), "字数不足");
   const verified = await page.$eval('[name="202"] .zhai-badge', (b) => ({ state: b.dataset.state, text: b.textContent, tip: b.title, bar: getComputedStyle(b.querySelector(".zhai-bar")).display, mark: getComputedStyle(b.querySelector(".zhai-num"), "::before").content }));
   assert.deepEqual(verified, { state: "verified", text: "已核验", tip: "这篇内容已人工核验为人写\n核验名单:https://site/allowlist/#x", bar: "none", mark: '"✓"' });
@@ -54,6 +54,27 @@ try {
   console.log("Question route scores two title-less answers separately and skips the short one.");
   console.log("A reviewed answer shows 已核验 without a score, and a reviewed author's newer answer keeps its score with a note.");
 
+  for (const width of [1040, 360]) {
+    await page.setViewport({ width, height: 800 });
+    const layout = await page.$eval('[name="201"]', (card) => {
+      const follow = card.querySelector(".FollowButton");
+      const button = follow.getBoundingClientRect();
+      const author = card.querySelector(".ContentItem-meta").getBoundingClientRect();
+      const badge = card.querySelector(".zhai-badge").getBoundingClientRect();
+      return {
+        belowAuthor: badge.top >= Math.max(button.bottom, author.bottom),
+        rightAligned: Math.abs(badge.right - author.right) < 1,
+        followReceivesClicks: follow.contains(document.elementFromPoint(button.x + button.width / 2, button.y + button.height / 2)),
+      };
+    });
+    assert.deepEqual(layout, { belowAuthor: true, rightAligned: true, followReceivesClicks: true }, `question layout at ${width}px`);
+  }
+  await page.$eval(".FollowButton", (button) => button.addEventListener("click", () => { button.textContent = "已关注"; }));
+  await page.click(".FollowButton");
+  assert.equal(await page.$eval(".FollowButton", (button) => button.textContent), "已关注");
+  console.log("The answer badge is right-aligned below the author at desktop and narrow widths. The follow button receives a click.");
+
+  await page.setViewport({ width: 1040, height: 800 });
   await page.evaluate((html) => {
     document.querySelector(".answers").insertAdjacentHTML("beforeend", `<div style="height:2400px"></div>${html}`);
     document.querySelector('meta[content$="/204"]').parentElement.id = "later-answer";
@@ -78,4 +99,42 @@ try {
   assert.equal(out.source, "selection");
   assert.equal(out.paragraphs.join("\n"), answers[0].text);
   console.log("An answer permalink with more responses still uses per-answer mode, and selections take priority.");
+
+  await page.evaluate(() => {
+    getSelection().removeAllRanges();
+    history.pushState(null, "", "/");
+    window.scrollTo(0, 0);
+    for (const [id, title] of [[201, "图书馆"], [202, "一个很长的推荐页标题".repeat(8) + "UnbrokenWord".repeat(15)]]) {
+      const heading = document.createElement("h2");
+      heading.className = "ContentItem-title";
+      const wrapper = document.createElement("div");
+      const link = document.createElement("a");
+      link.href = `/question/987654321/answer/${id}`;
+      link.textContent = title;
+      wrapper.append(link);
+      heading.append(wrapper);
+      document.querySelector(`[name="${id}"]`).prepend(heading);
+    }
+  });
+  await page.waitForSelector('[name="202"] .ContentItem-title > .zhai-badge');
+  const measureTitle = (id) => page.$eval(`[name="${id}"] .ContentItem-title`, (title) => {
+    const range = new Range();
+    range.selectNodeContents(title.querySelector("a"));
+    const lines = [...range.getClientRects()];
+    const badge = title.querySelector(".zhai-badge").getBoundingClientRect();
+    return {
+      rightAligned: Math.abs(badge.right - title.getBoundingClientRect().right) < 1,
+      overlapsText: lines.some((r) => r.left < badge.right && r.right > badge.left && r.top < badge.bottom && r.bottom > badge.top),
+      wraps: lines.length > 1,
+      nearTop: badge.top - title.getBoundingClientRect().top <= 8,
+      belowTitle: badge.top >= lines.at(-1).bottom,
+    };
+  });
+  assert.deepEqual(await measureTitle(201), { rightAligned: true, overlapsText: false, wraps: false, nearTop: true, belowTitle: false });
+  assert.deepEqual(await measureTitle(202), { rightAligned: true, overlapsText: false, wraps: true, nearTop: true, belowTitle: false });
+  assert.equal(await page.$$('[name="202"] .zhai-answer-badge-row').then((rows) => rows.length), 0);
+  await page.setViewport({ width: 300, height: 800 });
+  assert.deepEqual(await measureTitle(201), { rightAligned: true, overlapsText: false, wraps: false, nearTop: true, belowTitle: false });
+  assert.deepEqual(await measureTitle(202), { rightAligned: true, overlapsText: false, wraps: true, nearTop: false, belowTitle: true });
+  console.log("Feed badges stay top-right beside short and long titles. On a narrow card, the badge wraps below the title.");
 } finally { await browser.close(); }
