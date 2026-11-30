@@ -1,0 +1,30 @@
+#zhihuman-toggle, #zhihuman-panel {
+  position: fixed;
+  right: 20px;
+  z-index: 900;
+  color-scheme: light dark;
+  color: CanvasText;
+  background: Canvas;
+  border: 1px solid GrayText;
+  border-radius: 10px;
+  box-shadow: 0 4px 20px #0002;
+  font: 14px/1.4 system-ui, sans-serif;
+}
+#zhihuman-toggle {
+  bottom: 24px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+#zhihuman-panel {
+  bottom: 72px;
+  width: min(27rem, calc(100vw - 40px));
+  overflow: hidden;
+}
+#zhihuman-panel[hidden] { display: none; }
+#zhihuman-panel > p { margin: 0; padding: 8px 12px; }
+#zhihuman-panel > iframe {
+  display: block;
+  width: 100%;
+  height: min(20rem, 65vh);
+  border: 0;
+}

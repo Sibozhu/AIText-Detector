@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>人乎 · ZhiHuman</title>
+  <link rel="stylesheet" href="detector.css">
+  <script type="module" src="detector.js"></script>
+</head>
+<body>
+  <main>
+    <h1>人乎</h1>
+    <section aria-label="本地模型">
+      <p>首次准备模型需下载约 1.27 GB。检测在浏览器内完成。</p>
+      <button id="prepare" type="button">准备模型</button>
+      <progress id="progress" max="1" aria-label="模型加载进度" hidden></progress>
+      <p id="model-status" role="status"></p>
+    </section>
+    <p id="browse" hidden>模型就绪后，滚动浏览知乎即可逐条检测。少于 200 字的内容会标为「字数不足」。</p>
+    <form id="paste" hidden>
+      <label for="text">粘贴待检测文字（至少 200 字）</label>
+      <textarea id="text" rows="7" spellcheck="false"></textarea>
+      <button id="check" type="submit">检测文字</button>
+      <p id="score-status" role="status"></p>
+    </form>
+    <div id="results" aria-label="检测结果"></div>
+    <footer><a href="../privacy/" target="_blank" rel="noopener">隐私政策</a></footer>
+  </main>
+</body>
+</html>

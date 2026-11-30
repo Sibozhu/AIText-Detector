@@ -1,0 +1,18 @@
+{
+  "name": "zhihuman-dsh",
+  "version": "0.1.0",
+  "description": "ZhiHuman's local text detector in DeepSeek Harness Web",
+  "type": "module",
+  "license": "MIT",
+  "repository": "https://github.com/Sibozhu/ZhiHuman",
+  "exports": { ".": "./index.js", "./client": "./client.js", "./package.json": "./package.json" },
+  "files": ["index.js", "client.js", "cordis.patch.yml"],
+  "engines": { "dsh": "0.2.2-rc.5" },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "inject": ["@deepseek-ai/dsh-client-ui-layout", "@deepseek-ai/dsh-client-ui-sidebar"]
+    }
+  }
+}

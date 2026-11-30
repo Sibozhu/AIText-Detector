@@ -72,7 +72,7 @@ export function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds, i
     else next();
   }
 
-  chrome.runtime?.onConnect?.addListener((port) => {
+  function attachPort(port) {
     if (port.name !== "zhihu-feed") return;
     ports.add(port);
     send(port, { type: "hello", enabled: isEnabled(), tip: disabledTip?.() ?? null });
@@ -107,11 +107,14 @@ export function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds, i
       ports.delete(port); onStats?.(port.sender?.tab?.id, null);
       for (let i = queue.length - 1; i >= 0; i--) if (queue[i].port === port) queue.splice(i, 1);
     });
-  });
+  }
+
+  const extension = globalThis.chrome;
+  extension?.runtime?.onConnect?.addListener(attachPort);
   // Content scripts that loaded before the panel opened are told to connect now.
-  chrome.tabs?.query({ url: "https://www.zhihu.com/*" }).then((tabs) => {
-    for (const t of tabs) chrome.tabs.sendMessage(t.id, { type: "zhihu-feed-panel-ready" }).catch(() => {});
+  extension?.tabs?.query({ url: "https://www.zhihu.com/*" }).then((tabs) => {
+    for (const tab of tabs) extension.tabs.sendMessage(tab.id, { type: "zhihu-feed-panel-ready" }).catch(() => {});
   }).catch(() => {});
 
-  return { onWorkerMessage, onWorkerReset, setEnabled, get pending() { return queue.length + (current ? 1 : 0); } };
+  return { attachPort, onWorkerMessage, onWorkerReset, setEnabled, get pending() { return queue.length + (current ? 1 : 0); } };
 }

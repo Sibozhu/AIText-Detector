@@ -4,7 +4,7 @@
 //
 // Static HTML with relative links, so it works at sibozhu.github.io/ZhiHuman/ and on a custom domain.
 // It also publishes allowlist.json, which the extension downloads at most once a day.
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { buildIndex, loadEntries, validateAll } from "./allowlist.mjs";
@@ -53,7 +53,7 @@ ${body}
   <div class="wrap">
     <p class="pull">检测结果只是阅读参考，请不要把它当作指控任何人的依据。</p>
     <p class="links"><a href="${up}privacy/">隐私政策</a>${ext(GH, "源码")}${ext(`${GH}/releases`, "版本记录")}${ext(`${GH}/issues`, "问题反馈")}${ext(`${GH}/blob/main/LICENSE`, "MIT 许可证")}</p>
-    <p class="fine">这个网站不加载第三方资源，也没有加访问统计。</p>
+    <p class="fine">项目网站没有访问统计。</p>
   </div>
 </footer>
 ${scripts}
@@ -123,6 +123,24 @@ function home(index) {
       <span class="stamp" aria-hidden="true">已核验</span>
       <p>有证据表明是人写的内容，可以收进<a href="allowlist/">核验名单</a>。从源码构建的扩展会显示「已核验」。目前收录 ${index.count} 条。</p>
     </article>
+  </div>
+</section>
+
+<section class="wrap section" id="other-installs">
+  <h2>油猴和 DSH Web</h2>
+  <div class="split">
+    <div>
+      <h3>油猴 · 知乎回答标记</h3>
+      <p>把脚本地址粘贴到油猴的「管理面板 → 实用工具 → 从 URL 导入」。安装后，在知乎右下角点「人乎」并准备模型。</p>
+      <a class="btn" href="downloads/zhihuman-zhihu.user.js">油猴脚本地址 ${arrow}</a>
+      ${ext("https://www.tampermonkey.net/faq.php?locale=zh_CN&q=Q209", "开启脚本权限")}
+    </div>
+    <div>
+      <h3>DSH Web · 粘贴文字检测</h3>
+      <p>在 DeepSeek Harness Web 的左侧打开「人乎 · ZhiHuman」，粘贴文字即可检测。</p>
+      <a class="btn" href="downloads/zhihuman-dsh.tgz" download>下载 DSH 安装包 ${arrow}</a>
+      ${ext(`${GH}#油猴和-dsh-web`, "安装说明")}
+    </div>
   </div>
 </section>
 
@@ -312,7 +330,12 @@ export function buildSite(out) {
   copyFileSync(join(ROOT, "site", "allowlist.js"), join(out, "assets", "allowlist.js"));
   copyFileSync(join(ROOT, "static", "icons", "icon.svg"), join(out, "assets", "icon.svg"));
   copyFileSync(join(DOCS, "zhihu-question.png"), join(out, "assets", "zhihu-question.png"));
-  if (!publishingDocs) copyFileSync(join(DOCS, "privacy", "index.html"), join(out, "privacy", "index.html"));
+  if (!publishingDocs) {
+    copyFileSync(join(DOCS, "privacy", "index.html"), join(out, "privacy", "index.html"));
+    for (const path of ["detector", "downloads"]) {
+      if (existsSync(join(DOCS, path))) cpSync(join(DOCS, path), join(out, path), { recursive: true });
+    }
+  }
   return index;
 }
 

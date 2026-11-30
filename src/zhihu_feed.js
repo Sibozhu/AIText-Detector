@@ -170,10 +170,11 @@ function report() {
 }
 function reportSoon() { if (reportTimer == null) reportTimer = setTimeout(report, 400); }
 
-function connect() {
-  if (port || !chrome.runtime?.id) return;
+function connect(openPort) {
+  if (port) return;
   let p;
-  try { p = chrome.runtime.connect({ name: "zhihu-feed" }); } catch { return; }
+  try { p = openPort(); } catch { return; }
+  if (!p) return;
   port = p;
   p.onMessage.addListener((m) => {
     if (m.type === "hello" || m.type === "enabled") {
@@ -193,7 +194,7 @@ function connect() {
     else if (m.type === "skip") { const st = states.get(m.key); if (st) setState(m.key, { ...st, state: "skip", label: m.label, tip: m.tip }); pump(); }
     else if (m.type === "error") { const st = states.get(m.key); if (st) setState(m.key, { ...st, state: "error", tip: m.message }); pump(); }
   });
-  p.onDisconnect.addListener(() => { void chrome.runtime.lastError; if (port === p) { port = null; idleTip = null; idleAll(); repaintIdle(); } });
+  p.onDisconnect.addListener(() => { if (port === p) { port = null; idleTip = null; idleAll(); repaintIdle(); } });
 }
 
 // Waiting cards read "排队" while the panel is connected and "未检测" otherwise: repaint them when that changes.
@@ -285,6 +286,9 @@ function scan() {
   for (const [key, set] of cards) { for (const el of set) if (!el.isConnected) set.delete(el); if (!set.size) cards.delete(key); }
   reportSoon();
 }
-new MutationObserver(() => { if (scanTimer == null) scanTimer = setTimeout(scan, 300); }).observe(document.documentElement, { childList: true, characterData: true, subtree: true });
-chrome.runtime.onMessage.addListener((m) => { if (m?.type === "zhihu-feed-panel-ready") connect(); });
-scan(); connect();
+export function startZhihuFeed(openPort) {
+  new MutationObserver(() => { if (scanTimer == null) scanTimer = setTimeout(scan, 300); }).observe(document.documentElement, { childList: true, characterData: true, subtree: true });
+  const reconnect = () => connect(openPort);
+  scan(); reconnect();
+  return reconnect;
+}
