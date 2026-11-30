@@ -2,7 +2,7 @@
 //
 //   node scripts/site.mjs [outdir]     (default _site)
 //
-// Static HTML with relative links, so it works at sibozhu.github.io/AIText-Detector/ and on a custom domain.
+// Static HTML with relative links, so it works at sibozhu.github.io/ZhiHuman/ and on a custom domain.
 // It also publishes allowlist.json, which the extension downloads at most once a day.
 import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -12,7 +12,7 @@ import { CONTENT_TYPES, REASON_LABEL, TYPE_LABEL } from "../src/allowlist.js";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const DOCS = join(ROOT, "docs");
-const REPO = process.env.REPO || "Sibozhu/AIText-Detector";
+const REPO = process.env.REPO || "Sibozhu/ZhiHuman";
 const GH = `https://github.com/${REPO}`;
 const ZIP = `${GH}/releases/latest/download/ai-text-detector-chrome.zip`;
 const ISSUE = `${GH}/issues/new?template=allowlist.yml`;
@@ -42,7 +42,7 @@ function page({ path, title, description, body, scripts = "", up = path.split("/
 <body>
 <header class="top">
   <div class="wrap top-in">
-    <a class="brand" href="${up}"><img src="${up}assets/icon.svg" width="28" height="28" alt=""><span>AIText-Detector</span></a>
+    <a class="brand" href="${up}"><img src="${up}assets/icon.svg" width="28" height="28" alt=""><span>人乎（ZhiHuman）</span></a>
     <nav aria-label="网站导航">${nav}${ext(GH, "GitHub", "gh")}</nav>
   </div>
 </header>
@@ -75,7 +75,7 @@ const SPECIMEN = `<figure class="specimen rise" style="--i:3" aria-label="示例
 
 function home(index) {
   return page({
-    path: "", title: "AIText-Detector · 在 Chrome 本地查看网页文字的 AI 写作信号",
+    path: "", title: "人乎（ZhiHuman） · 在 Chrome 本地查看网页文字的 AI 写作信号",
     description: "Chrome 扩展：在浏览器本地运行模型，按句标出网页正文里的 AI 写作信号，在知乎列表和问题页逐条标记。",
     body: `
 <section class="wrap hero">
@@ -188,7 +188,7 @@ function allowlistPage(items, index) {
   const revoked = entries.filter((e) => e.revoked).length;
   const options = Object.entries(TYPE_LABEL).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
   return page({
-    path: "allowlist/", title: "核验名单 · AIText-Detector",
+    path: "allowlist/", title: "核验名单 · 人乎（ZhiHuman）",
     description: "经过人工核验、有证据表明是人写的内容、作者和网站。扩展遇到它们会显示「已核验」。",
     body: `
 <section class="wrap page-head">
@@ -221,7 +221,7 @@ ${revoked ? `    <div class="stat"><b>${revoked}</b><span>条已撤销</span></d
 // ---- how to apply ----
 function submitPage() {
   return page({
-    path: "submit/", title: "申请核验 · AIText-Detector",
+    path: "submit/", title: "申请核验 · 人乎（ZhiHuman）",
     description: "文章被误判为 AI 写作？提交证据，审核通过后收进核验名单。",
     body: `
 <section class="wrap page-head">
@@ -286,7 +286,7 @@ function submitPage() {
 }
 
 function notFound() {
-  return page({ path: "404", up: BASE, title: "找不到页面 · AIText-Detector", description: "找不到页面", body: `
+  return page({ path: "404", up: BASE, title: "找不到页面 · 人乎（ZhiHuman）", description: "找不到页面", body: `
 <section class="wrap page-head">
   <p class="kicker">404</p>
   <h1>找不到这个页面</h1>

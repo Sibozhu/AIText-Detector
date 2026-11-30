@@ -130,7 +130,7 @@ await test("a match is explained in one line that names the record", () => {
 
 await test("site ownership is read from the site's .well-known file", async () => {
   const reply = (status, body) => async (url) => { assert.equal(url, "https://blog.example.com/.well-known/aitext-detector.txt"); return { ok: status === 200, status, text: async () => body }; };
-  assert.equal(await checkWellKnown(site, reply(200, "# AIText-Detector\ngithub: OctoCat\n")), null);
+  assert.equal(await checkWellKnown(site, reply(200, "# ZhiHuman\ngithub: OctoCat\n")), null);
   assert.match(await checkWellKnown(site, reply(200, "github: someone-else")), /没有 "github: octocat"/);
   assert.match(await checkWellKnown(site, reply(404, "")), /HTTP 404/);
 });
@@ -188,7 +188,7 @@ await test("the website builds with the allowlist and the privacy policy", async
     const list = readFileSync(join(out, "allowlist", "index.html"), "utf8");
     for (const e of examples) assert.match(list, new RegExp(`id="${e.entry.id.replaceAll(".", "\\.")}"`));
     assert.match(list, /href="https:\/\/www\.zhihu\.com\/answer\/123456789"/);
-    assert.match(readFileSync(join(out, "404.html"), "utf8"), /href="\/AIText-Detector\/assets\/site\.css"/);
+    assert.match(readFileSync(join(out, "404.html"), "utf8"), /href="\/ZhiHuman\/assets\/site\.css"/);
     const empty = spawnSync(process.execPath, [join(ROOT, "scripts", "site.mjs"), out], { encoding: "utf8", env: { ...process.env, ALLOWLIST_DIR: join(out, "none") } });
     assert.equal(empty.status, 0, empty.stderr);
     assert.match(readFileSync(join(out, "allowlist", "index.html"), "utf8"), /名单里还没有记录/);

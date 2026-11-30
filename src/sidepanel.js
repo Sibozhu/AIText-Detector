@@ -5,6 +5,10 @@ import { countTextChars, MIN_TEXT_CHARS, shortTextMessage } from "./text_length.
 import { createMatcher, describeMatch } from "./allowlist.js";
 
 const $ = (id) => document.getElementById(id);
+const extensionName = chrome.i18n.getMessage("extensionName");
+document.title = extensionName;
+$("extension-name").textContent = extensionName;
+
 const els = { engine: $("engine"), status: $("status"), progress: $("progress"), page: $("btn-page"), stop: $("btn-stop"),
   text: $("text"), btnText: $("btn-text"), follow: $("opt-follow"), hl: $("opt-hl"), feed: $("opt-feed"),
   gWeak: $("g-weak"), gStrong: $("g-strong"), gNum: $("g-num"), clear: $("btn-clear"), chunk: $("chunk"), summary: $("summary"),
