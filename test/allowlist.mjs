@@ -174,7 +174,7 @@ await test("the side panel skips reviewed Zhihu cards and notes reviewed authors
   delete globalThis.chrome;
 });
 
-await test("the website builds, with the index and the allowlist page", async () => {
+await test("the website builds with the allowlist and the privacy policy", async () => {
   const out = mkdtempSync(join(tmpdir(), "aitext-site-"));
   try {
     const r = spawnSync(process.execPath, [join(ROOT, "scripts", "site.mjs"), out], { encoding: "utf8", env: { ...process.env, ALLOWLIST_DIR: EXAMPLES } });
@@ -183,6 +183,8 @@ await test("the website builds, with the index and the allowlist page", async ()
       assert.ok(existsSync(join(out, f)), f);
     }
     assert.deepEqual(JSON.parse(readFileSync(join(out, "allowlist.json"), "utf8")), index);
+    assert.deepEqual(readFileSync(join(out, "privacy", "index.html")), readFileSync(join(ROOT, "docs", "privacy", "index.html")));
+    assert.ok(readFileSync(join(out, "index.html"), "utf8").includes('<a href="./privacy/">隐私政策</a>'));
     const list = readFileSync(join(out, "allowlist", "index.html"), "utf8");
     for (const e of examples) assert.match(list, new RegExp(`id="${e.entry.id.replaceAll(".", "\\.")}"`));
     assert.match(list, /href="https:\/\/www\.zhihu\.com\/answer\/123456789"/);

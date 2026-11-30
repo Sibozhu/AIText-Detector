@@ -51,7 +51,7 @@ ${body}
 <footer class="bottom">
   <div class="wrap">
     <p class="pull">检测结果只是阅读参考，请不要把它当作指控任何人的依据。</p>
-    <p class="links">${ext(GH, "源码")}${ext(`${GH}/releases`, "版本记录")}${ext(`${GH}/issues`, "问题反馈")}${ext(`${GH}/blob/main/LICENSE`, "MIT 许可证")}</p>
+    <p class="links"><a href="${up}privacy/">隐私政策</a>${ext(GH, "源码")}${ext(`${GH}/releases`, "版本记录")}${ext(`${GH}/issues`, "问题反馈")}${ext(`${GH}/blob/main/LICENSE`, "MIT 许可证")}</p>
     <p class="fine">这个网站不加载第三方资源，也没有加访问统计。</p>
   </div>
 </footer>
@@ -299,7 +299,7 @@ export function buildSite(out) {
   if (problems.length) throw new Error(`allowlist has ${problems.length} problem(s); run node scripts/allowlist.mjs check`);
   const index = buildIndex(items);
   rmSync(out, { recursive: true, force: true });
-  for (const d of ["assets", "allowlist", "submit"]) mkdirSync(join(out, d), { recursive: true });
+  for (const d of ["assets", "allowlist", "submit", "privacy"]) mkdirSync(join(out, d), { recursive: true });
   writeFileSync(join(out, "index.html"), home(index));
   writeFileSync(join(out, "allowlist", "index.html"), allowlistPage(items, index));
   writeFileSync(join(out, "submit", "index.html"), submitPage());
@@ -310,6 +310,7 @@ export function buildSite(out) {
   copyFileSync(join(ROOT, "site", "allowlist.js"), join(out, "assets", "allowlist.js"));
   copyFileSync(join(ROOT, "static", "icons", "icon.svg"), join(out, "assets", "icon.svg"));
   copyFileSync(join(ROOT, "docs", "zhihu-question.png"), join(out, "assets", "zhihu-question.png"));
+  copyFileSync(join(ROOT, "docs", "privacy", "index.html"), join(out, "privacy", "index.html"));
   return index;
 }
 
