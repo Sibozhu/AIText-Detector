@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
-  "name": "AI 文本检测(本地推理)",
-  "short_name": "AI 文本检测",
-  "version": "0.7.1",
-  "description": "在浏览器本地检测 AI 写作信号，按句高亮网页正文，在知乎列表和问题页逐条标记。首次使用时下载模型。",
+  "name": "__MSG_extensionName__",
+  "short_name": "__MSG_extensionName__",
+  "version": "0.7.2",
+  "description": "__MSG_extensionDescription__",
   "minimum_chrome_version": "121",
   "action": {
     "default_title": "检测当前页面的 AI 写作信号",
@@ -74,5 +74,6 @@
       ],
       "run_at": "document_idle"
     }
-  ]
+  ],
+  "default_locale": "zh_CN"
 }
