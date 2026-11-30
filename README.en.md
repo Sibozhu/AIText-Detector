@@ -20,9 +20,9 @@
 | **Tampermonkey** | See per-answer badges while browsing Zhihu | [**See how to import the script**](#tampermonkey) |
 | **DSH Web** | Check pasted text in your DSH panel | [**See DSH install commands**](#dsh-web) |
 
-<p align="center"><img src="docs/zhihu-question.png" width="900" alt="A Zhihu question demo with badges below each answer header and a Too short label on the third answer"></p>
+<p align="center"><img src="docs/zhihu-hero.jpg" width="900" alt="ZhiHuman on a sample Zhihu question, with badges for each answer and a Too short label on the third answer"></p>
 
-*Chrome screenshot. The extension scored sample answers on a local demo page.*
+*The Chrome extension scored these sample answers on a demo page.* [View the full screenshot](https://sibozhu.github.io/ZhiHuman/assets/zhihu-question.png)
 
 ## Install and get started
 
