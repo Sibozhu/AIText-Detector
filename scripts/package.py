@@ -1,4 +1,4 @@
-"""Package a production dist/ for a GitHub release."""
+"""Package a production dist/ for a GitHub release and for the Chrome Web Store."""
 
 import json
 from pathlib import Path
@@ -21,19 +21,27 @@ if {file.name for file in (dist / "models").iterdir()} != model_assets:
 
 out = root / "release"
 out.mkdir(exist_ok=True)
-target = out / "zhihuman-chrome.zip"
-with NamedTemporaryFile(dir=out, suffix=".zip", delete=False) as handle:
-    partial = Path(handle.name)
-try:
-    with ZipFile(partial, "w", ZIP_DEFLATED) as archive:
-        for asset in sorted(dist.rglob("*")):
-            if asset.is_file():
-                archive.write(asset, asset.relative_to(root).as_posix())
-    with ZipFile(partial) as archive:
-        if archive.testzip() is not None:
-            raise SystemExit("The ZIP did not pass validation.")
-    partial.replace(target)
-finally:
-    partial.unlink(missing_ok=True)
 
-print(f"v{manifest['version']} {target.relative_to(root)} ({target.stat().st_size / 1e6:.2f} MB)")
+
+def write_zip(target, base):
+    """Write dist/ into target, with entry paths relative to base."""
+    with NamedTemporaryFile(dir=out, suffix=".zip", delete=False) as handle:
+        partial = Path(handle.name)
+    try:
+        with ZipFile(partial, "w", ZIP_DEFLATED) as archive:
+            for asset in sorted(dist.rglob("*")):
+                if asset.is_file():
+                    archive.write(asset, asset.relative_to(base).as_posix())
+        with ZipFile(partial) as archive:
+            if archive.testzip() is not None:
+                raise SystemExit("The ZIP did not pass validation.")
+        partial.replace(target)
+    finally:
+        partial.unlink(missing_ok=True)
+    print(f"v{manifest['version']} {target.relative_to(root)} ({target.stat().st_size / 1e6:.2f} MB)")
+
+
+# GitHub release: unzips to a dist/ folder that Chrome loads in developer mode.
+write_zip(out / "zhihuman-chrome.zip", root)
+# Chrome Web Store: the store requires manifest.json at the root of the ZIP.
+write_zip(out / "zhihuman-chrome-web-store.zip", dist)

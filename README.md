@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.7.2"><img src="https://img.shields.io/badge/Chrome%20Extension-v0.7.2-2ea44f" alt="Chrome 扩展 v0.7.2"></a>
+  <a href="https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.8.0"><img src="https://img.shields.io/badge/Chrome%20Extension-v0.8.0-2ea44f" alt="Chrome 扩展 v0.8.0"></a>
   <img src="https://img.shields.io/badge/Chrome-121%2B-4285F4" alt="Chrome 121 或更新版本">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636" alt="MIT 许可证"></a>
 </p>
@@ -70,17 +70,17 @@ Chrome 扩展和油猴都按回答逐条标记。首页和搜索结果的标签�
 
 ## 白名单与误报申诉
 
-内容被误报时，可以提交可核对的证据[申请加入白名单](https://sibozhu.github.io/ZhiHuman/submit/)。审核通过后，从 `main` 构建的 Chrome 扩展会显示「已核验」，油猴版也会在知乎匹配[白名单](https://sibozhu.github.io/ZhiHuman/allowlist/)。源码版侧边栏可点击**仍然检测**查看模型结果。
+内容被误报时，可以提交可核对的证据[申请加入白名单](https://sibozhu.github.io/ZhiHuman/submit/)。审核通过后，Chrome 扩展会显示「已核验」，油猴版也会在知乎匹配[白名单](https://sibozhu.github.io/ZhiHuman/allowlist/)。在侧边栏可点击**仍然检测**查看模型结果。
 
 - 单篇内容（知乎回答、知乎文章、其他网页）任何人都可以申请，需要附上能核对的证据，比如 2022 年 11 月 30 日以前的存档快照。
 - 作者或网站本人可以申请覆盖自己在某个日期及以前发布的内容，需要证明身份。之后发布的内容照常检测，标记上会注明“作者已核验”。
-- 从源码构建的 Chrome 扩展可在检测结果下方打开预填了网址和标题的申请表。也可以在 [`allowlist/entries/`](allowlist/entries/) 新建记录并提交 PR。格式和审核规则见 [allowlist/README.md](allowlist/README.md)。
+- Chrome 扩展可在检测结果下方打开预填了网址和标题的申请表。也可以在 [`allowlist/entries/`](allowlist/entries/) 新建记录并提交 PR。格式和审核规则见 [allowlist/README.md](allowlist/README.md)。
 
 ## 本地推理与隐私
 
 - 检测文字和结果留在浏览器。Chrome 扩展优先使用 WebGPU，可用时通过 GPU 运行，其他情况下使用 WASM 在 CPU 上运行。
 - 模型下载可在 Hugging Face 和魔搭之间选择并续传。浏览器对下载文件做 SHA-256 校验。可从侧边栏底部删除模型。
-- 从 `main` 构建的扩展会打包白名单，并每天最多下载一次最新名单。匹配在本机完成。点击预填的白名单申请会把检测页的网址和标题传给 GitHub。
+- 扩展自带白名单，并每天最多下载一次最新名单。匹配在本机完成。点击预填的白名单申请会把检测页的网址和标题传给 GitHub。
 - 点击图标会授权扩展读取当前页面。知乎标记用到 `www.zhihu.com` 的站点权限。只有启用「切换页面时自动检测」才会申请其他网站的访问权限。
 
 [隐私政策](https://sibozhu.github.io/ZhiHuman/privacy/)
@@ -95,7 +95,7 @@ npm run build
 npm test
 ```
 
-`npm run build` 生成可加载的 `dist/`，白名单 `allowlist/entries/` 会编进侧边栏。`npm run site` 在 `_site/` 生成预览。网站从 `main` 的 `docs/` 发布。更新网站或白名单时，维护者运行 `npm run site:docs` 并将生成的文件纳入 PR，合并后 GitHub Pages 会发布。`npm test` 检查白名单的格式与匹配，在 Chrome 中验证问题页逐条检测和滚动加载，并运行哈希与数值转换测试。维护者可运行 `python3 scripts/package.py`，把正式构建打包为 `release/zhihuman-chrome.zip`。
+`npm run build` 生成可加载的 `dist/`，白名单 `allowlist/entries/` 会编进侧边栏。`npm run site` 在 `_site/` 生成预览。网站从 `main` 的 `docs/` 发布。更新网站或白名单时，维护者运行 `npm run site:docs` 并将生成的文件纳入 PR，合并后 GitHub Pages 会发布。`npm test` 检查白名单的格式与匹配，在 Chrome 中验证问题页逐条检测和滚动加载，并运行哈希与数值转换测试。维护者可运行 `python3 scripts/package.py`，把正式构建打包为 GitHub 发行用的 `release/zhihuman-chrome.zip` 和 Chrome 商店用的 `release/zhihuman-chrome-web-store.zip`。`npm run store:check` 查询商店当前版本并检查商店包能否提交，`npm run store:submit -- --confirm` 上传并送审，凭据的放法见 `scripts/publish-store.mjs` 开头。
 
 遇到问题时，请附 Chrome 版本、扩展版本和复现步骤。 [提交 Issue](https://github.com/Sibozhu/ZhiHuman/issues/new)
 
