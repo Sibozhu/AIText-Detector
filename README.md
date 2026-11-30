@@ -18,7 +18,7 @@
 
 | 渠道 | 适合 | 安装入口 |
 | --- | --- | --- |
-| **Chrome 扩展** | 检测网页、选区和知乎 | [**下载 Chrome 扩展 ZIP**](https://github.com/Sibozhu/ZhiHuman/releases/download/v0.7.2/zhihuman-chrome.zip)<br>Chrome 商店即将上架 |
+| **Chrome 扩展** | 检测网页、选区和知乎 | [**从 Chrome 商店安装**](https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio) |
 | **油猴（Tampermonkey）** | 已装油猴，刷知乎时逐条标记 | [**查看脚本导入步骤**](#油猴) |
 | **DSH Web** | 在 DSH 面板检测粘贴文字 | [**查看 DSH 安装命令**](#dsh-web) |
 
@@ -32,11 +32,11 @@
 
 ### Chrome 扩展
 
-1. 用 Chrome 121 或更新版本下载并解压 [扩展 ZIP](https://github.com/Sibozhu/ZhiHuman/releases/download/v0.7.2/zhihuman-chrome.zip)。
-2. 打开 `chrome://extensions`，开启**开发者模式**，点击**加载已解压的扩展程序**，选择解压后的 `dist/`。
-3. 点工具栏的人乎图标打开侧边栏，点**下载模型**。准备好后，可以检测当前页面、选区或粘贴文字。刷知乎时保持侧边栏打开，并启用**知乎卡片自动检测**。
+1. 用 Chrome 121 或更新版本打开[商店页面](https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio)，点**添加至 Chrome**，确认安装。
+2. 在 Chrome 工具栏的扩展程序菜单打开**人乎**，进入侧边栏并点**下载模型**。
+3. 准备好后，可以检测当前页面、选区或粘贴文字。刷知乎时保持侧边栏打开，并启用**知乎卡片自动检测**。
 
-[Chrome 完整指南与更新步骤](https://sibozhu.github.io/ZhiHuman/install/chrome/)
+商店版由 Chrome 自动更新。[Chrome 完整指南](https://sibozhu.github.io/ZhiHuman/install/chrome/) · [手动安装 ZIP](https://sibozhu.github.io/ZhiHuman/install/chrome/#manual-install)
 
 ### 油猴
 

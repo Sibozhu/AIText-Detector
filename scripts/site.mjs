@@ -16,6 +16,7 @@ const REPO = process.env.REPO || "Sibozhu/ZhiHuman";
 const GH = `https://github.com/${REPO}`;
 const { version } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
 const ZIP = `${GH}/releases/download/v${version}/zhihuman-chrome.zip`;
+const CHROME_STORE = "https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio";
 const ISSUE = `${GH}/issues/new?template=allowlist.yml`;
 const [owner, repoName] = REPO.split("/");
 const BASE = process.env.SITE_BASE || `/${repoName}/`;
@@ -25,7 +26,6 @@ const DSH_FILE = "downloads/zhihuman-dsh.tgz";
 const SCRIPT_URL = new URL(SCRIPT_FILE, SITE).href;
 const DSH_URL = new URL(DSH_FILE, SITE).href;
 const dshVersion = JSON.parse(readFileSync(join(ROOT, "integrations/dsh/package.json"), "utf8")).engines.dsh;
-const STORE_STATUS = "Chrome 商店即将上架";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const ext = (href, text, cls = "") => `<a${cls ? ` class="${cls}"` : ""} href="${esc(href)}" target="_blank" rel="noopener">${text}</a>`;
@@ -69,8 +69,8 @@ ${scripts}
 `;
 }
 
-function chromeDownload(label = "下载 Chrome 扩展 ZIP") {
-  return `<a class="btn primary" href="${esc(ZIP)}">${label} ${arrow}</a><span class="store-status">${STORE_STATUS}</span>`;
+function chromeStoreButton() {
+  return ext(CHROME_STORE, `从 Chrome 商店安装 ${arrow}`, "btn primary");
 }
 
 function home() {
@@ -85,7 +85,7 @@ function home() {
     <article class="install-card">
       <h2>Chrome 扩展 <span class="channel-version">v${esc(version)}</span></h2>
       <p>检测网页、选区和知乎回答。</p>
-      <div class="install-actions">${chromeDownload("下载 ZIP")}</div>
+      <div class="install-actions">${chromeStoreButton()}</div>
       <a class="install-secondary" href="install/chrome/">Chrome 安装与使用指南</a>
     </article>
     <article class="install-card">
@@ -157,19 +157,18 @@ ${body}
 function chromeGuide() {
   return installGuide({
     channel: "chrome", title: "安装 Chrome 扩展",
-    intro: `需要 Chrome 121 或更新版本。当前下载包是 v${esc(version)}。`,
-    actions: chromeDownload(),
+    intro: "需要 Chrome 121 或更新版本。",
+    actions: `${chromeStoreButton()}<a href="#manual-install">手动安装 ZIP</a>`,
     body: `
-  <h2>手动安装</h2>
+  <h2>从 Chrome 商店安装</h2>
   <ol>
-    <li>下载上方的 ZIP 并解压。</li>
-    <li>在地址栏打开 <code>chrome://extensions</code>，开启<strong>开发者模式</strong>。</li>
-    <li>点<strong>加载已解压的扩展程序</strong>，选择解压出的 <code>dist/</code> 文件夹。</li>
+    <li>打开上方的商店页面，点<strong>添加至 Chrome</strong>。</li>
+    <li>在确认对话框里点<strong>添加扩展程序</strong>。</li>
   </ol>
 
-  <h2>首次使用</h2>
+  <h2 id="first-use">首次使用</h2>
   <ol>
-    <li>点 Chrome 工具栏中的人乎图标，打开侧边栏。</li>
+    <li>在 Chrome 工具栏的扩展程序菜单点<strong>人乎</strong>，打开侧边栏。</li>
     <li>点击<strong>下载模型</strong>。首次下载约 1.27 GB，转换后占用约 653 MB 浏览器存储。</li>
     <li>打开文章，点<strong>检测当前页面</strong>。也可以先选中文字，或把文字粘贴到侧边栏。</li>
   </ol>
@@ -178,8 +177,16 @@ function chromeGuide() {
   <p>保持侧边栏打开，启用<strong>知乎卡片自动检测</strong>。继续滚动时，推荐页、搜索结果和问题页会逐条标记新显示的内容。展开折叠的卡片可检查更多正文。</p>
   <p>少于 200 字会显示「字数不足」。要看一条回答的逐句结果，可以选中正文再检测。</p>
 
-  <h2>更新手动安装的扩展</h2>
-  <p>把新版 <code>dist/</code> 放到原安装目录，在 <code>chrome://extensions</code> 重新加载扩展，再刷新已打开的知乎页面。</p>`,
+  <h2 id="manual-install">手动安装 ZIP</h2>
+  <ol>
+    <li>下载<a href="${esc(ZIP)}">扩展安装包 v${esc(version)}</a>并解压。</li>
+    <li>在地址栏打开 <code>chrome://extensions</code>，开启<strong>开发者模式</strong>。</li>
+    <li>点<strong>加载已解压的扩展程序</strong>，选择解压出的 <code>dist/</code> 文件夹，然后按<a href="#first-use">首次使用</a>准备模型。</li>
+  </ol>
+
+  <h2>更新扩展</h2>
+  <p>商店版由 Chrome 自动检查更新，并在扩展空闲时安装。</p>
+  <p>手动安装版更新时，把新版 <code>dist/</code> 放到原安装目录，在 <code>chrome://extensions</code> 重新加载扩展，再刷新已打开的知乎页面。</p>`,
   });
 }
 

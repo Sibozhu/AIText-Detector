@@ -185,8 +185,11 @@ await test("the website builds with the allowlist and the privacy policy", async
     assert.deepEqual(JSON.parse(readFileSync(join(out, "allowlist.json"), "utf8")), index);
     assert.deepEqual(readFileSync(join(out, "privacy", "index.html")), readFileSync(join(ROOT, "docs", "privacy", "index.html")));
     const home = readFileSync(join(out, "index.html"), "utf8");
+    const storeLink = 'href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"';
     assert.ok(home.includes('<a href="./privacy/">隐私政策</a>'));
     assert.ok(home.includes('id="other-installs"'));
+    assert.ok(home.includes(storeLink));
+    assert.ok(!home.includes("zhihuman-chrome.zip"));
     assert.ok(home.includes('src="assets/zhihu-hero.jpg"'));
     assert.ok(home.includes('href="assets/zhihu-question.png"'));
     assert.deepEqual(readFileSync(join(out, "assets", "zhihu-hero.jpg")), readFileSync(join(ROOT, "docs", "zhihu-hero.jpg")));
@@ -196,6 +199,10 @@ await test("the website builds with the allowlist and the privacy policy", async
       assert.ok(guide.includes('href="../../assets/site.css"'));
       assert.ok(guide.includes('href="../../#other-installs"'));
     }
+    const chromeGuide = readFileSync(join(out, "install", "chrome", "index.html"), "utf8");
+    assert.ok(chromeGuide.includes(storeLink));
+    assert.ok(chromeGuide.includes('href="#manual-install"'));
+    assert.match(chromeGuide, /id="manual-install"[\s\S]*href="[^"]+\/zhihuman-chrome\.zip"/);
     assert.ok(existsSync(join(out, "assets", "install.js")));
     const list = readFileSync(join(out, "allowlist", "index.html"), "utf8");
     for (const e of examples) assert.match(list, new RegExp(`id="${e.entry.id.replaceAll(".", "\\.")}"`));
