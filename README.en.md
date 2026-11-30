@@ -10,7 +10,7 @@
   <a href="README.md">简体中文</a>
 </p>
 
-<p align="center"><img src="docs/zhihu-question.png" width="900" alt="A Zhihu question demo with a separate result beside each answer author and a Too short label beside the third answer"></p>
+<p align="center"><img src="docs/zhihu-question.png" width="900" alt="A Zhihu question demo with badges below each answer header and a Too short label on the third answer"></p>
 
 *Chrome screenshot. The extension scored sample answers on a local demo page.*
 
@@ -25,7 +25,7 @@ To update, replace the original `dist/` with the new one, reload the extension i
 
 ## Browse Zhihu answers
 
-Keep the side panel open and enable **知乎卡片自动检测** (Automatically check Zhihu cards). The home feed and search results show badges next to card titles. On a question page, each answer gets its own badge beside the author. More answers are queued as you scroll.
+Keep the side panel open and enable **知乎卡片自动检测** (Automatically check Zhihu cards). The home feed and search results show badges to the right of card titles. Narrow cards can wrap the badge onto the next line. On question pages, badges are right-aligned below each answer's author row. More answers are queued as you scroll.
 
 Checking requires at least **200 letters or digits**, including Han characters. Short inputs show **字数不足** (Too short). Hover for the score and the portion of text checked. A collapsed card may expose only an excerpt. Expanding it lets the extension check the available full text. For long answers, the badge indicates how much of the beginning was checked.
 

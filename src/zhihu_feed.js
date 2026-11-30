@@ -1,4 +1,4 @@
-// Score Zhihu cards as they come into view. Question pages show a badge by each answer's author.
+// Score Zhihu cards as they come into view. Question pages show a badge below each answer's author row.
 // The model runs in the extension's side panel; while the panel is closed the badges stay idle.
 import { countTextChars, MIN_TEXT_CHARS, SHORT_TEXT_LABEL, shortTextMessage } from "./text_length.js";
 import { ANSWER_CARDS, FEED_CARDS, cardIdentity, questionRoute } from "./zhihu_cards.js";
@@ -70,16 +70,27 @@ function keyOf(card) {
 
 // ---- badge ----
 const BADGE = "zhai-badge";
+const ANSWER_BADGE_ROW = "zhai-answer-badge-row";
+
 function badgeHost(card) {
   if (questionRoute(location.pathname) && card.matches(ANSWER_CARDS)) {
-    return card.querySelector(".ContentItem-meta") ?? card.querySelector(".AuthorInfo")?.parentElement ?? card;
+    let row = card.querySelector(`:scope > .${ANSWER_BADGE_ROW}`);
+    if (!row) {
+      row = document.createElement("div");
+      row.className = ANSWER_BADGE_ROW;
+    }
+    // Keep the badge outside the native author controls, including positioned follow buttons.
+    const author = card.querySelector(":scope > .ContentItem-meta, :scope > .AuthorInfo, :scope > .AnswerItem-authorInfo");
+    const before = author ? author.nextElementSibling : card.querySelector(':scope > .RichContent, :scope > .RichContent-inner, :scope > [itemprop="text"]') ?? card.firstElementChild;
+    if (before !== row && (row.parentElement !== card || row.nextElementSibling !== before)) card.insertBefore(row, before);
+    return row;
   }
   return card.querySelector(".ContentItem-title");
 }
 
 function pageCards() {
-  const selector = questionRoute(location.pathname) ? ANSWER_CARDS : FEED_CARDS;
-  return [...document.querySelectorAll(selector)].filter((card) => badgeHost(card));
+  if (questionRoute(location.pathname)) return document.querySelectorAll(ANSWER_CARDS);
+  return [...document.querySelectorAll(FEED_CARDS)].filter((card) => card.querySelector(".ContentItem-title"));
 }
 
 function badgeOf(card) {
@@ -95,7 +106,11 @@ function badgeOf(card) {
     const num = document.createElement("span"); num.className = "zhai-num";
     b.append(bar, num);
   }
-  if (b.parentElement !== host) host.prepend(b);
+  if (b.parentElement !== host) {
+    const previous = b.parentElement;
+    host.prepend(b);
+    if (previous?.classList.contains(ANSWER_BADGE_ROW)) previous.remove();
+  }
   return b;
 }
 
@@ -142,7 +157,7 @@ function report() {
   if (!port) return;
   const page = pageCards();
   const n = { cards: page.length, read: 0, full: 0, excerpt: 0, done: 0, skip: 0, wait: 0, error: 0, via: {} };
-  for (const key of new Set(page.map((card) => card.dataset.zhaiKey))) {
+  for (const key of new Set(Array.from(page, (card) => card.dataset.zhaiKey))) {
     const st = states.get(key);
     if (!st) continue;
     n.read++; if (st.scope === "excerpt") n.excerpt++; else n.full++;
