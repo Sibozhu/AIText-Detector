@@ -16,6 +16,7 @@ const REPO = process.env.REPO || "Sibozhu/ZhiHuman";
 const GH = `https://github.com/${REPO}`;
 const { version } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
 const ZIP = `${GH}/releases/download/v${version}/zhihuman-chrome.zip`;
+const FIREFOX_ZIP = `${GH}/releases/download/v${version}/zhihuman-firefox.zip`;
 const CHROME_STORE = "https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio";
 const ISSUE = `${GH}/issues/new?template=allowlist.yml`;
 const [owner, repoName] = REPO.split("/");
@@ -76,7 +77,7 @@ function chromeStoreButton() {
 function home() {
   return page({
     path: "", title: "人乎（ZhiHuman） · 在浏览器本地查看 AI 写作信号",
-    description: "人乎在浏览器本地查看 AI 写作信号。可使用 Chrome 扩展、油猴脚本或 DeepSeek Harness Web 插件。",
+    description: "人乎在浏览器本地查看 AI 写作信号。可使用 Chrome 扩展、Firefox 版、油猴脚本或 DeepSeek Harness Web 插件。",
     body: `
 <section class="wrap install-overview" id="other-installs" aria-label="安装方式">
   <h1>在本机查看 AI 写作信号</h1>
@@ -87,6 +88,12 @@ function home() {
       <p>检测网页、选区和知乎回答。</p>
       <div class="install-actions">${chromeStoreButton()}</div>
       <a class="install-secondary" href="install/chrome/">Chrome 安装与使用指南</a>
+    </article>
+    <article class="install-card">
+      <h2>Firefox <span class="channel-version">v${esc(version)}</span></h2>
+      <p>检测网页、选区和知乎回答。需临时载入。</p>
+      <div class="install-actions"><a class="btn" href="install/firefox/">查看 Firefox 安装步骤 ${arrow}</a></div>
+      <a class="install-secondary" href="${esc(FIREFOX_ZIP)}">下载 Firefox 安装包</a>
     </article>
     <article class="install-card">
       <h2>油猴 <span class="channel-name">Tampermonkey</span></h2>
@@ -191,6 +198,35 @@ function chromeGuide() {
   <h2>更新扩展</h2>
   <p>商店版由 Chrome 自动检查更新，并在扩展空闲时安装。</p>
   <p>手动安装版更新时，把新版 <code>dist/</code> 放到原安装目录，在 <code>chrome://extensions</code> 重新加载扩展，再刷新已打开的知乎页面。</p>`,
+  });
+}
+
+function firefoxGuide() {
+  return installGuide({
+    channel: "firefox", title: "安装 Firefox 版",
+    intro: "需要 Firefox 128 或更新版本。Firefox 版还没有上架附加组件商店，用临时载入的方式安装。",
+    actions: `<a class="btn primary" href="${esc(FIREFOX_ZIP)}">下载 Firefox 安装包 v${esc(version)} ${arrow}</a>`,
+    body: `
+  <h2>临时载入</h2>
+  <ol>
+    <li>下载上方的安装包，不用解压。</li>
+    <li>在地址栏打开 <code>about:debugging#/runtime/this-firefox</code>，点<strong>临时载入附加组件</strong>，选择下载的 ZIP。</li>
+  </ol>
+  <p>临时载入的附加组件在重启 Firefox 后会被移除，按第 2 步重新载入即可，已下载的模型会保留。</p>
+
+  <h2>首次使用</h2>
+  <ol>
+    <li>安装后会打开一个引导页，点<strong>打开侧边栏并下载</strong>。也可以点工具栏里的<strong>人乎</strong>图标，在侧边栏里点<strong>下载模型</strong>。首次下载约 653 MB。</li>
+    <li>准备好后，点工具栏图标可以检测当前页面、选区或粘贴文字。</li>
+    <li>刷知乎时，回答旁会自动出现检测标记。点已检测的标记，会在那一条回答里高亮有 AI 信号的句子。</li>
+  </ol>
+
+  <h2>与 Chrome 版的差别</h2>
+  <ul>
+    <li>检测以单线程 CPU 运行，比 Chrome 上的显卡路径慢。</li>
+    <li>点知乎上的「下载模型」或「未检测」标记不能直接打开侧边栏，需要点工具栏里的人乎图标。</li>
+    <li>更新时下载新的安装包，按上面的步骤重新载入。</li>
+  </ul>`,
   });
 }
 
@@ -412,9 +448,10 @@ export function buildSite(out) {
   const index = buildIndex(items);
   const publishingDocs = resolve(out) === DOCS;
   if (!publishingDocs) rmSync(out, { recursive: true, force: true });
-  for (const d of ["assets", "allowlist", "submit", "privacy", "install/chrome", "install/tampermonkey", "install/dsh"]) mkdirSync(join(out, d), { recursive: true });
+  for (const d of ["assets", "allowlist", "submit", "privacy", "install/chrome", "install/firefox", "install/tampermonkey", "install/dsh"]) mkdirSync(join(out, d), { recursive: true });
   writeFileSync(join(out, "index.html"), home());
   writeFileSync(join(out, "install/chrome/index.html"), chromeGuide());
+  writeFileSync(join(out, "install/firefox/index.html"), firefoxGuide());
   writeFileSync(join(out, "install/tampermonkey/index.html"), tampermonkeyGuide());
   writeFileSync(join(out, "install/dsh/index.html"), dshGuide());
   writeFileSync(join(out, "allowlist", "index.html"), allowlistPage(items, index));
