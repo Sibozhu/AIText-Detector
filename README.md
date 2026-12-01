@@ -22,9 +22,9 @@
 | **油猴（Tampermonkey）** | 已装油猴，刷知乎时逐条标记 | [**查看脚本导入步骤**](#油猴) |
 | **DSH Web** | 在 DSH 面板检测粘贴文字 | [**查看 DSH 安装命令**](#dsh-web) |
 
-<p align="center"><img src="docs/zhihu-hero.jpg" width="900" alt="人乎在知乎的检测演示，三条样例回答分别显示标记，短回答显示字数不足"></p>
+<p align="center"><img src="docs/zhihu-hero.jpg" width="900" alt="注意力很贵，不如留给人写的文字。人乎在知乎列表的每个标题旁显示 AI 写作信号的标记，并在回答正文里逐句高亮"></p>
 
-*图中的回答是演示样例，检测标记来自 Chrome 扩展实测。* [查看完整截图](https://sibozhu.github.io/ZhiHuman/assets/zhihu-question.png)
+*图中的界面和回答是演示样例。* [查看 Chrome 扩展的实测截图](https://sibozhu.github.io/ZhiHuman/assets/zhihu-question.png)
 
 ## 安装与首次使用
 
