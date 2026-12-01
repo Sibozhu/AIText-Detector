@@ -311,7 +311,7 @@ function scan() {
 }
 // ---- sentence highlights for one card (CSS Custom Highlight API: the page's DOM is not modified) ----
 const HL = { weak: "zhai-card-weak", strong: "zhai-card-strong" };
-const marks = new Map(); // key -> { ranges, tried }: what is highlighted for that card now
+const marks = new Map(); // key -> { ranges, nodes, text }: what is highlighted for that card now, and in which text
 function registry(level) {
   const name = HL[level] ?? HL.weak;
   let hl = CSS.highlights.get(name);
@@ -330,9 +330,11 @@ function applyMarks(key) {
   const st = states.get(key), before = marks.get(key);
   if (!st?.hl || !st.flagged || !globalThis.CSS?.highlights || typeof Highlight !== "function") return 0;
   const roots = [...(cards.get(key) ?? [])].filter((card) => card.isConnected).map((card) => card.querySelector(".RichContent") ?? card);
-  const indexes = roots.map(textIndex), tried = indexes.map((i) => i.text.length).join();
-  // Nothing to redo while the same text is still in place.
-  if (before && before.tried === tried && before.ranges.every((r) => r.startContainer.isConnected)) return before.ranges.length;
+  const indexes = roots.map(textIndex), nodes = indexes.flatMap((i) => i.nodes), text = indexes.map((i) => i.text).join("\n");
+  // Nothing to redo while the same text nodes are still in place. Comparing the text alone is not enough:
+  // React mounts the expanded body more than once, with the same text in new nodes, and a live Range whose
+  // nodes were removed collapses onto their (still connected) parent and paints nothing.
+  if (before && before.text === text && before.nodes.length === nodes.length && before.nodes.every((n, i) => n === nodes[i])) return before.ranges.length;
   dropMarks(key);
   const ranges = [];
   for (const index of indexes) {
@@ -347,7 +349,7 @@ function applyMarks(key) {
       try { const r = rangeAt(index, at, needle.length); registry(f.level).add(r); ranges.push(r); } catch { /* the text changed under us */ }
     }
   }
-  marks.set(key, { ranges, tried });
+  marks.set(key, { ranges, nodes, text });
   if ((before?.ranges.length ?? 0) !== ranges.length) setState(key, st); // the badge's tooltip carries the count
   return ranges.length;
 }
