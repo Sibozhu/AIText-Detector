@@ -14,11 +14,15 @@
   <a href="https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.8.0"><img src="https://img.shields.io/badge/Chrome%20Extension-v0.8.0-2ea44f" alt="Chrome extension v0.8.0"></a>
 </p>
 
+<div align="center">
+
 | Channel | Use it for | Get started |
 | --- | --- | --- |
 | **Chrome extension** | Check web pages, selections, and Zhihu | [**Install from the Chrome Web Store**](https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio) |
 | **Tampermonkey** | See per-answer badges while browsing Zhihu | [**See how to import the script**](#tampermonkey) |
 | **DSH Web** | Check pasted text in your DSH panel | [**See DSH install commands**](#dsh-web) |
+
+</div>
 
 <p align="center"><img src="docs/zhihu-hero-en.jpg" width="900" alt="Your attention is expensive. Better spent on human writing. ZhiHuman shows a badge beside each Zhihu title and highlights sentences in an article"></p>
 
