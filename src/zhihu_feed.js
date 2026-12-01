@@ -350,15 +350,18 @@ function applyMarks(key) {
   if (!st?.hl || !st.flagged || !globalThis.CSS?.highlights || typeof Highlight !== "function") return 0;
   const roots = [...(cards.get(key) ?? [])].filter((card) => card.isConnected).map((card) => card.querySelector(".RichContent") ?? card);
   const indexes = roots.map(textIndex), tried = indexes.map((i) => i.text.length).join();
-  // Nothing to redo while the same text is still in place.
-  if (before && before.tried === tried && before.ranges.every((r) => r.startContainer.isConnected)) return before.ranges.length;
+  // Nothing to redo while the same text is still in place and every range still covers its sentence. A range
+  // never ends up pointing at a detached node: when the page replaces the text (zhihu wraps an expanded answer
+  // in new spans a moment after showing it) the range collapses into the parent and stays connected, so being
+  // connected says nothing. What it covers is compared instead.
+  if (before && before.tried === tried && before.ranges.every((r, i) => !r.collapsed && strip(r.toString()).length === before.sizes[i])) return before.ranges.length;
   if (DEBUG) {
     const all = [...(cards.get(key) ?? [])], missing = [];
     for (const index of indexes) for (const f of st.flagged) { const n = strip(f.text); if (n.length >= 2 && !index.text.includes(n) && missing.length < 3) missing.push(n.slice(0, 40)); }
     trace("search", { key, elements: all.length, cards: all.map(shape), indexed: indexes.map((i) => i.text.length), flagged: st.flagged.length, firstFlagged: strip(st.flagged[0]?.text ?? "").slice(0, 40), missing, textStart: indexes[0]?.text.slice(0, 60) });
   }
   dropMarks(key);
-  const ranges = [];
+  const ranges = [], sizes = [];
   for (const index of indexes) {
     let from = 0;
     for (const f of st.flagged) {
@@ -368,10 +371,10 @@ function applyMarks(key) {
       if (at < 0) at = index.text.indexOf(needle);
       if (at < 0) continue;
       from = at + needle.length;
-      try { const r = rangeAt(index, at, needle.length); registry(f.level).add(r); ranges.push(r); } catch { /* the text changed under us */ }
+      try { const r = rangeAt(index, at, needle.length); registry(f.level).add(r); ranges.push(r); sizes.push(needle.length); } catch { /* the text changed under us */ }
     }
   }
-  marks.set(key, { ranges, tried });
+  marks.set(key, { ranges, sizes, tried });
   trace("highlighted", { key, found: ranges.length, of: st.flagged.length, registry: Object.values(HL).map((n) => CSS.highlights.get(n)?.size ?? 0) });
   if ((before?.ranges.length ?? 0) !== ranges.length) setState(key, st); // the badge's tooltip carries the count
   return ranges.length;
