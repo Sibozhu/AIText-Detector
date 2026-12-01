@@ -3763,7 +3763,7 @@ async function passesSelfCheck(sess) {
   const tol = selfCheck.tolerance;
   return { ok: dBin <= tol && dGen <= tol && dSeg <= tol, dBin, dGen, dSeg };
 }
-async function init({ forceBackend, allowDownload, prefer, testSources }) {
+async function init({ forceBackend, noHalf, allowDownload, prefer, testSources }) {
   const t0 = performance.now();
   ort.env.wasm.wasmPaths = BASE + "ort/";
   const cores = navigator.hardwareConcurrency || 4;
@@ -3819,20 +3819,24 @@ async function init({ forceBackend, allowDownload, prefer, testSources }) {
       adapter = null;
     }
     const software = !!adapter && (adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter) === true;
-    if (adapter && (!software || forceBackend === "webgpu")) tryOrder.push("webgpu");
-    else gpuNote = adapter ? "\u53EA\u6709\u8F6F\u4EF6\u6E32\u67D3\u7684 WebGPU,\u6539\u7528 CPU" : "\u6B64\u6D4F\u89C8\u5668\u6CA1\u6709\u53EF\u7528\u7684 WebGPU";
+    if (adapter && (!software || forceBackend === "webgpu")) {
+      if (cfg.graph_fp16 && !noHalf && adapter.features.has("shader-f16")) tryOrder.push({ ep: "webgpu", half: true });
+      tryOrder.push({ ep: "webgpu", half: false });
+    } else gpuNote = adapter ? "\u53EA\u6709\u8F6F\u4EF6\u6E32\u67D3\u7684 WebGPU,\u6539\u7528 CPU" : "\u6B64\u6D4F\u89C8\u5668\u6CA1\u6709\u53EF\u7528\u7684 WebGPU";
   }
-  if (forceBackend !== "webgpu") tryOrder.push("wasm");
+  if (forceBackend !== "webgpu") tryOrder.push({ ep: "wasm", half: false });
   const failures = [];
-  for (const ep of tryOrder) {
+  let modelHalf = null;
+  for (const { ep, half } of tryOrder) {
     post({ type: "status", stage: "session", text: ep === "webgpu" ? "\u5728\u663E\u5361\u4E0A\u521D\u59CB\u5316\u6A21\u578B(WebGPU)\u2026" : "\u5728 CPU \u4E0A\u521D\u59CB\u5316\u6A21\u578B(WASM)\u2026" });
     let sess;
     try {
-      sess = await createSession(model, ep);
+      if (half) modelHalf ??= await fetchBytes(cfg.graph_fp16);
+      sess = await createSession(half ? modelHalf : model, ep);
       const chk = await passesSelfCheck(sess);
       if (!chk.ok) throw new Error(`\u81EA\u68C0\u672A\u901A\u8FC7(logit \u504F\u5DEE ${chk.dBin.toFixed(3)} / ${chk.dGen.toFixed(3)} / ${chk.dSeg.toFixed(3)})`);
       session = sess;
-      backendInfo = { backend: ep, threads: ep === "wasm" ? ort.env.wasm.numThreads : null, isolated, selfCheck: chk, loadMs: Math.round(performance.now() - t0), note: failures.join(";") || gpuNote };
+      backendInfo = { backend: ep, half, threads: ep === "wasm" ? ort.env.wasm.numThreads : null, isolated, selfCheck: chk, loadMs: Math.round(performance.now() - t0), note: failures.join(";") || gpuNote };
       externalData = null;
       post({
         type: "ready",
@@ -3846,7 +3850,7 @@ async function init({ forceBackend, allowDownload, prefer, testSources }) {
       });
       return;
     } catch (e) {
-      failures.push(`${ep} \u4E0D\u53EF\u7528:${e?.message ?? e}`);
+      failures.push(`${ep}${half ? "(float16)" : ""} \u4E0D\u53EF\u7528:${e?.message ?? e}`);
       try {
         await sess?.release();
       } catch {

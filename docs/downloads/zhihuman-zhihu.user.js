@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         人乎 · ZhiHuman
 // @namespace    https://sibozhu.github.io/ZhiHuman/
-// @version      0.2.0
+// @version      0.2.1
 // @description  在浏览器本地检测知乎回答的 AI 写作信号
 // @homepageURL  https://sibozhu.github.io/ZhiHuman/
 // @supportURL   https://github.com/Sibozhu/ZhiHuman/issues
@@ -240,6 +240,8 @@
     b.dataset.allow = st.allow?.mode ?? "";
     b.dataset.hl = st.hl ? "on" : "";
     b.setAttribute("aria-pressed", st.hl ? "true" : "false");
+    const shown = st.hl && st.flagged ? `${marks.get(card.dataset.zhaiKey)?.ranges.length ?? 0}/${st.flagged.length}` : "";
+    b.dataset.hlShown = shown;
     let pctWeak = 0, pctStrong = 0, label = "", tip = "";
     if (st.state === "done") {
       const r = st.result;
@@ -250,7 +252,8 @@
 \u6574\u4F53\u5206\u7C7B\u5206\u6570 ${r.pAi.toFixed(2)}(\u9608\u503C ${r.aiThr.toFixed(2)},${r.pAi >= r.aiThr ? "\u5224\u4E3A AI" : "\u5224\u4E3A\u4EBA\u7C7B"})\u3002
 ${SCOPE_NOTE[st.scope]}${st.total > st.used ? `,\u53EA\u770B\u4E86\u524D ${st.used} \u5B57(\u5171 ${st.total} \u5B57)` : `,${st.used} \u5B57`}\u3002
 \u6709 AI \u4FE1\u53F7\u4E0D\u7B49\u4E8E\u786E\u5B9A\u662F AI \u5199\u7684\u3002` + (st.allow ? `
-${st.allow.text}` : "") + (st.hl ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u6761\u7684\u53E5\u5B50\u9AD8\u4EAE\u3002" : "\n\u70B9\u51FB:\u5728\u8FD9\u4E00\u6761\u91CC\u9AD8\u4EAE\u6709 AI \u4FE1\u53F7\u7684\u53E5\u5B50\u3002");
+${st.allow.text}` : "") + (shown ? `
+\u5DF2\u5728\u9875\u9762\u91CC\u9AD8\u4EAE ${shown.replace("/", " / ")} \u53E5\u3002` : "") + (st.hl ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u6761\u7684\u53E5\u5B50\u9AD8\u4EAE\u3002" : "\n\u70B9\u51FB:\u5728\u8FD9\u4E00\u6761\u91CC\u9AD8\u4EAE\u6709 AI \u4FE1\u53F7\u7684\u53E5\u5B50\u3002");
     } else if (st.state === "verified") {
       label = "\u5DF2\u6838\u9A8C";
       tip = `${st.allow.text}
@@ -477,12 +480,15 @@ ${st.allow.text}` : "") + (st.hl ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u676
     const host = badgeHost(card);
     const key = keyOf(card);
     if (!key) return;
-    const changed = card.dataset.zhaiKey !== key;
+    let changed = card.dataset.zhaiKey !== key;
     if (changed) {
       cards.get(card.dataset.zhaiKey)?.delete(card);
       card.dataset.zhaiKey = key;
-      if (!cards.has(key)) cards.set(key, /* @__PURE__ */ new Set());
+    }
+    if (!cards.has(key)) cards.set(key, /* @__PURE__ */ new Set());
+    if (!cards.get(key).has(card)) {
       cards.get(key).add(card);
+      changed = true;
     }
     const st = states.get(key);
     if (st?.scope === "excerpt" && st.state !== "queued" && st.state !== "running" && isExpanded(card)) {
@@ -549,6 +555,7 @@ ${st.allow.text}` : "") + (st.hl ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u676
       }
     }
     marks.set(key, { ranges, tried });
+    if ((before?.ranges.length ?? 0) !== ranges.length) setState(key, st);
     return ranges.length;
   }
   function hint(key, text) {
@@ -584,7 +591,10 @@ ${st.allow.text}` : "") + (st.hl ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u676
   function onBadge(card) {
     const key = card.dataset.zhaiKey, st = states.get(key);
     if (!port || !enabled) {
-      hooks.openPanel?.();
+      Promise.resolve(hooks.openPanel?.()).then((opened) => {
+        if (opened === false) hint(key, "\u8BF7\u70B9\u6D4F\u89C8\u5668\u5DE5\u5177\u680F\u91CC\u7684\u300C\u4EBA\u4E4E\u300D\u56FE\u6807");
+      }, () => {
+      });
       return;
     }
     if (!st) return;

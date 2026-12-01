@@ -355,6 +355,7 @@ var job;
 var seq = 0;
 var allowlist;
 var forceBackend;
+var noHalf = false;
 el("browse").hidden = !zhihu;
 form.hidden = zhihu;
 var feed = initFeed({
@@ -387,7 +388,8 @@ if (zhihu && window.parent !== window) {
   });
 }
 function resetModel(message) {
-  if (thresholds?.backend === "webgpu") forceBackend = "wasm";
+  if (thresholds?.half) noHalf = true;
+  else if (thresholds?.backend === "webgpu") forceBackend = "wasm";
   thresholds = null;
   worker?.terminate();
   worker = null;
@@ -412,7 +414,7 @@ prepare.addEventListener("click", async () => {
     worker = new Worker(new URL("worker.js", import.meta.url), { type: "module" });
     worker.addEventListener("message", ({ data }) => onWorkerMessage(data));
     worker.addEventListener("error", () => resetModel("\u63A8\u7406\u7EBF\u7A0B\u542F\u52A8\u5931\u8D25\u3002\u8BF7\u4F7F\u7528\u8F83\u65B0\u7684 Chrome \u540E\u91CD\u8BD5\u3002"));
-    worker.postMessage({ type: "init", allowDownload: true, forceBackend });
+    worker.postMessage({ type: "init", allowDownload: true, forceBackend, noHalf });
   } catch (error) {
     resetModel(error.message);
   }
@@ -425,8 +427,8 @@ function onWorkerMessage(message) {
     return;
   }
   if (message.type === "ready") {
-    const { aiThreshold: ai, tokenThreshold: token, strongThreshold: strong, info: { backend } } = message;
-    thresholds = { ai, token, strong, backend };
+    const { aiThreshold: ai, tokenThreshold: token, strongThreshold: strong, info: { backend, half } } = message;
+    thresholds = { ai, token, strong, backend, half };
     progress.hidden = true;
     modelStatus.textContent = `\u6A21\u578B\u5C31\u7EEA\uFF08${backend === "webgpu" ? "WebGPU" : "CPU"}\uFF09`;
     feed.setEnabled(true);

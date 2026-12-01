@@ -3,6 +3,7 @@
  "name": "laya-multilingual-zh-ai-detector",
  "prefix": "",
  "max_length": 2048,
+ "graph_fp16": "encoder_graph_fp16.onnx",
  "ai_threshold": 0.5,
  "model_ai_threshold": 0.05,
  "token_threshold": 0.45,
