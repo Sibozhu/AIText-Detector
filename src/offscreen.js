@@ -1,4 +1,4 @@
-// The model host: a hidden extension page that owns the inference worker. Zhihu tabs connect to it for
+// The model host: a hidden extension page (the background page itself on Firefox) that owns the inference worker. Zhihu tabs connect to it for
 // their badges whether or not a side panel is open; side panels connect to it for page runs and for the
 // model download. It is created on demand by the background service worker, drops the model from memory
 // after a while without work, and closes itself when nothing is connected.
@@ -6,6 +6,7 @@ import { initFeed } from "./feed.js";
 import { summarizeChunk } from "./score_summary.js";
 import { modelStatus } from "./modelstore.js";
 import { getAllow, allowLink, loadAllowlist } from "./allowlist_store.js";
+import { ext } from "./ext.js";
 
 const MODEL = __MODEL__, REMOTE = MODEL.remote === true;
 const BILINGUAL = MODEL.kind === "rbt3" || MODEL.kind === "laya3";
@@ -45,13 +46,13 @@ function stepDown() {
   if (info?.backend !== "webgpu") return;
   if (info.half) noHalf = true; else fallback = "wasm";
 }
-// An offscreen page has no chrome.runtime.getManifest: the version is compiled in.
+// An offscreen page has no ext.runtime.getManifest: the version is compiled in.
 const HALF_REFUSED = "half-refused", VERSION = __VERSION__;
 const halfRefused = () => { try { return localStorage.getItem(HALF_REFUSED) === VERSION; } catch { return false; } };
 
 function start(params) {
   gen++; initParams = params; readyMsg = null; lastStatus = null;
-  const w = worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+  const w = worker = new Worker(new URL("worker.js", location.href), { type: "module" });
   whenReady = new Promise((resolve, reject) => { settle = { resolve, reject }; });
   whenReady.catch(() => {});
   w.addEventListener("message", (ev) => { if (w === worker) onWorker(ev.data); });
@@ -96,7 +97,7 @@ function onWorker(m) {
 async function refreshModel() {
   if (!REMOTE) return;
   let ok = false;
-  try { ok = (await modelStatus(await (await fetch(new URL("./models/model_manifest.json", import.meta.url))).json())).ready; } catch { ok = false; }
+  try { ok = (await modelStatus(await (await fetch(new URL("models/model_manifest.json", location.href))).json())).ready; } catch { ok = false; }
   modelOk = ok;
   if (!ok && phase === "ready") reset("检测模型已删除");
   feed.setEnabled();
@@ -121,7 +122,7 @@ const feed = initFeed({
 });
 
 // ---- side panels ----
-chrome.runtime.onConnect.addListener((port) => {
+ext.runtime.onConnect.addListener((port) => {
   if (port.name !== "engine") return;
   const id = ++panelSeq;
   panels.set(port, id); touch();
@@ -147,7 +148,7 @@ chrome.runtime.onConnect.addListener((port) => {
     else if (m.t === "model-changed") refreshModel();
   });
   port.onDisconnect.addListener(() => {
-    void chrome.runtime.lastError;
+    void ext.runtime.lastError;
     panels.delete(port);
     for (const [job, owner] of jobs) if (owner.port === port) { worker?.postMessage({ type: "cancel", job }); jobs.delete(job); }
     // A download nobody is watching is paused; what was downloaded is kept.
@@ -158,11 +159,17 @@ chrome.runtime.onConnect.addListener((port) => {
 });
 
 // ---- lifetime ----
+// On Chrome this is an offscreen page, which closes itself when unused. On Firefox there is no such page and
+// the host runs inside the background event page (see background_firefox.js): Firefox suspends that page after
+// 30 seconds without an extension API call, and messages on a port do not count, so while a model is loaded or
+// anything is connected a cheap API call keeps it awake. With nothing to do it is left to be suspended.
+const OWN_PAGE = !__FIREFOX__;
 setInterval(() => {
   const idle = Date.now() - lastUse;
   if (worker && phase === "ready" && !panels.size && !feed.pending && idle > UNLOAD_MS) reset("长时间没有检测,已释放模型占用的内存");
-  if (!worker && !panels.size && !feed.ports && idle > CLOSE_MS) window.close();
+  if (OWN_PAGE && !worker && !panels.size && !feed.ports && idle > CLOSE_MS) window.close();
 }, Math.min(30e3, CLOSE_MS));
+if (!OWN_PAGE) setInterval(() => { if (worker || panels.size || feed.ports) ext.runtime.getPlatformInfo().catch(() => {}); }, 20e3);
 
 loadAllowlist();
 refreshModel();

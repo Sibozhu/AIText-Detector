@@ -21,6 +21,7 @@
 | **Chrome extension** | Check web pages, selections, and Zhihu | [**Install from the Chrome Web Store**](https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio) |
 | **Tampermonkey** | See per-answer badges while browsing Zhihu | [**See how to import the script**](#tampermonkey) |
 | **DSH Web** | Check pasted text in your DSH panel | [**See DSH install commands**](#dsh-web) |
+| **Firefox** | Check web pages, selections, and Zhihu | [**See Firefox install steps**](#firefox) |
 
 </div>
 
@@ -30,7 +31,7 @@
 
 ## Install and get started
 
-Each channel runs the model in the browser. The first model download is about 653 MB. Text under 200 characters is marked **字数不足** (Too short).
+Every channel runs the model in the browser. The first model download is about 653 MB. Text under 200 characters is marked **字数不足** (Too short).
 
 ### Chrome extension
 
@@ -47,6 +48,15 @@ Chrome automatically updates the store version. [Full Chrome guide (Chinese)](ht
 3. On Zhihu, select **人乎** (ZhiHuman) in the bottom right and then **准备模型** (Prepare model). Badges appear as you browse.
 
 [Full Tampermonkey guide (Chinese)](https://sibozhu.github.io/ZhiHuman/install/tampermonkey/)
+
+### Firefox
+
+1. In Firefox 128 or newer, download the [Firefox package](https://github.com/Sibozhu/ZhiHuman/releases/latest/download/zhihuman-firefox.zip). Do not unzip it.
+2. Open `about:debugging#/runtime/this-firefox`, select **Load Temporary Add-on**, and choose the ZIP.
+3. A welcome page opens after installation: select **打开侧边栏并下载** (Open the sidebar and download). You can also click the **ZhiHuman** toolbar icon and select **下载模型** (Download model) in the sidebar.
+4. Check a page, a selection, or pasted text. On Zhihu, badges appear beside answers.
+
+The Firefox build is not on addons.mozilla.org yet. A temporary add-on has to be loaded again (step 2) after Firefox restarts; the downloaded model is kept. Inference runs on a single CPU thread and is slower than the GPU path in Chrome. Clicking a 下载模型 or 未检测 badge on Zhihu cannot open the sidebar: click the toolbar icon instead.
 
 ### DSH Web
 

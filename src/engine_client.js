@@ -1,3 +1,4 @@
+import { ext } from "./ext.js";
 // The side panel's end of the model host (offscreen.js). RemoteWorker stands in for the Worker the panel
 // used to own: same postMessage / terminate / events, but the real worker lives in the background page
 // and is shared with the zhihu badges and with panels in other windows.
@@ -13,11 +14,11 @@ function onMessage(m) {
 
 function connect() {
   if (port) return Promise.resolve(port);
-  connecting ??= chrome.runtime.sendMessage({ type: "wake" }).catch(() => false).then(() => {
-    const p = chrome.runtime.connect({ name: "engine" });
+  connecting ??= ext.runtime.sendMessage({ type: "wake" }).catch(() => false).then(() => {
+    const p = ext.runtime.connect({ name: "engine" });
     p.onMessage.addListener(onMessage);
     p.onDisconnect.addListener(() => {
-      void chrome.runtime.lastError;
+      void ext.runtime.lastError;
       if (port === p) port = null;
       // The host went away (it was reloaded): whatever was running is lost.
       if (current) { const w = current; current = null; w.emit("error", { message: "后台的推理页面已关闭" }); }
