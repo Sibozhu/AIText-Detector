@@ -21,6 +21,7 @@
 | **Chrome extension** | Check web pages, selections, and Zhihu | [**Install from the Chrome Web Store**](https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio) |
 | **Tampermonkey** | See per-answer badges while browsing Zhihu | [**See how to import the script**](#tampermonkey) |
 | **DSH Web** | Check pasted text in your DSH panel | [**See DSH install commands**](#dsh-web) |
+| **Firefox** | Load an unpacked build from source; same features as the Chrome extension | [**See the Firefox build**](#firefox) |
 
 </div>
 
@@ -30,7 +31,7 @@
 
 ## Install and get started
 
-Each channel runs the model in the browser. The first model download is about 653 MB. Text under 200 characters is marked **字数不足** (Too short).
+Every channel runs the model in the browser. The first model download is about 653 MB. Text under 200 characters is marked **字数不足** (Too short).
 
 ### Chrome extension
 
@@ -96,6 +97,10 @@ npm ci
 npm run build
 npm test
 ```
+
+### Firefox
+
+Firefox has no side panel API: the same page is declared with `sidebar_action`, and the background runs as an event page instead of a service worker. `npm run build:firefox` writes `dist-firefox/` and needs Firefox 128 or newer, because the Zhihu page helper is a `world: "MAIN"` content script. Open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and pick `dist-firefox/manifest.json`. Reload it from the same place after a restart; the downloaded model is kept. Extension pages in Firefox are not cross-origin isolated, so inference always runs as single-threaded WASM and is slower than the GPU path in Chrome; whether WebGPU is available depends on the Firefox version and platform. The Chrome `dist/` and the store ZIP are unchanged.
 
 The build produces an unpacked extension in `dist/` and compiles the allowlist in `allowlist/entries/` into the side panel. `npm run site` builds the preview into `_site/`. GitHub Pages publishes from `docs/` on `main`. For website or allowlist updates, a maintainer runs `npm run site:docs` and includes the generated files in the pull request before merging. The tests cover the allowlist, question-page badges, scroll loading, hashing, and numeric conversion. Maintainers can run `python3 scripts/package.py` to package a production build as `release/zhihuman-chrome.zip` for GitHub releases and `release/zhihuman-chrome-web-store.zip` for the Chrome Web Store. `npm run store:check` reports what the store currently has and whether the store ZIP can be submitted; `npm run store:submit -- --confirm` uploads it and submits it for review. See the top of `scripts/publish-store.mjs` for where credentials go.
 

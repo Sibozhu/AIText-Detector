@@ -1,0 +1,38 @@
+// Turns the Chrome manifest into the one Firefox loads. Kept separate from the build so the
+// transformation can be tested without running esbuild or touching the file system.
+//
+// Firefox runs Manifest V3 extensions with an event page instead of an extension service worker,
+// and it has no side panel API: the same page is declared as a sidebar. The remaining keys this
+// drops are Chrome-only and would only produce "unexpected property" warnings in Firefox.
+
+export const GECKO_ID = "zhihuman@sibozhu.github.io";
+// 128 is where content_scripts gained `world: "MAIN"`, which the zhihu page helper relies on.
+export const GECKO_MIN_VERSION = "128.0";
+
+const CHROME_ONLY_KEYS = ["minimum_chrome_version", "cross_origin_embedder_policy", "cross_origin_opener_policy", "side_panel"];
+const CHROME_ONLY_PERMISSIONS = new Set(["sidePanel"]);
+
+export function toFirefoxManifest(chromeManifest) {
+  const source = structuredClone(chromeManifest);
+  const panel = source.side_panel?.default_path;
+  if (!panel) throw new Error("manifest has no side_panel.default_path to use as the sidebar");
+  if (!source.action) throw new Error("manifest has no action to copy the sidebar icon and title from");
+
+  const mf = {};
+  for (const [key, value] of Object.entries(source)) {
+    if (CHROME_ONLY_KEYS.includes(key) || key === "background") continue;
+    mf[key] = value;
+  }
+  mf.permissions = (source.permissions ?? []).filter((p) => !CHROME_ONLY_PERMISSIONS.has(p));
+  // Same script, loaded as a document: Firefox has no extension service worker.
+  mf.background = { scripts: ["background.js"] };
+  mf.sidebar_action = {
+    default_panel: panel,
+    default_title: source.action.default_title,
+    default_icon: source.action.default_icon,
+    // Chrome shows the panel only after the icon is clicked; do the same here.
+    open_at_install: false,
+  };
+  mf.browser_specific_settings = { gecko: { id: GECKO_ID, strict_min_version: GECKO_MIN_VERSION } };
+  return mf;
+}

@@ -23,6 +23,7 @@
 | **Chrome 扩展** | 检测网页、选区和知乎 | [**从 Chrome 商店安装**](https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio) |
 | **油猴（Tampermonkey）** | 已装油猴，刷知乎时逐条标记 | [**查看脚本导入步骤**](#油猴) |
 | **DSH Web** | 在 DSH 面板检测粘贴文字 | [**查看 DSH 安装命令**](#dsh-web) |
+| **Firefox** | 从源码临时载入，功能与 Chrome 扩展相同 | [**查看 Firefox 构建步骤**](#firefox) |
 
 </div>
 
@@ -32,7 +33,7 @@
 
 ## 安装与首次使用
 
-三个渠道都在浏览器里进行检测。首次准备模型需下载约 653 MB，少于 200 字会显示「字数不足」。
+以上渠道都在浏览器里进行检测。首次准备模型需下载约 653 MB，少于 200 字会显示「字数不足」。
 
 ### Chrome 扩展
 
@@ -98,6 +99,10 @@ npm ci
 npm run build
 npm test
 ```
+
+### Firefox
+
+Firefox 没有 Chrome 的 side panel API，侧边栏改用 `sidebar_action` 提供，后台由事件页而不是 service worker 承担。`npm run build:firefox` 生成 `dist-firefox/`，需要 Firefox 128 或更新版本（知乎页面的辅助脚本用了 `world: "MAIN"` 的 content script）。在 `about:debugging#/runtime/this-firefox` 点**临时载入附加组件**，选 `dist-firefox/manifest.json`。重载或重启后在同一个入口重新载入即可，已下载的模型会保留。Firefox 的扩展页面拿不到 cross-origin isolation，推理固定以单线程 WASM 运行，比 Chrome 上的 GPU 路径慢；WebGPU 能否启用取决于 Firefox 版本和平台。Chrome 的 `dist/` 和商店包不受影响。
 
 `npm run build` 生成可加载的 `dist/`，白名单 `allowlist/entries/` 会编进侧边栏。`npm run site` 在 `_site/` 生成预览。网站从 `main` 的 `docs/` 发布。更新网站或白名单时，维护者运行 `npm run site:docs` 并将生成的文件纳入 PR，合并后 GitHub Pages 会发布。`npm test` 检查白名单的格式与匹配，在 Chrome 中验证问题页逐条检测和滚动加载，并运行哈希与数值转换测试。维护者可运行 `python3 scripts/package.py`，把正式构建打包为 GitHub 发行用的 `release/zhihuman-chrome.zip` 和 Chrome 商店用的 `release/zhihuman-chrome-web-store.zip`。`npm run store:check` 查询商店当前版本并检查商店包能否提交，`npm run store:submit -- --confirm` 上传并送审，凭据的放法见 `scripts/publish-store.mjs` 开头。
 
