@@ -30,7 +30,7 @@
 
 ## Install and get started
 
-Each channel runs the model in the browser. The first model download is about 1.27 GB. Text under 200 characters is marked **字数不足** (Too short).
+Each channel runs the model in the browser. The first model download is about 653 MB. Text under 200 characters is marked **字数不足** (Too short).
 
 ### Chrome extension
 

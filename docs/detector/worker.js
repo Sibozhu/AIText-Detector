@@ -3299,104 +3299,6 @@ var Sha256 = class {
     return [...this.h].map((x) => x.toString(16).padStart(8, "0")).join("");
   }
 };
-function f32ToF16(src, dst) {
-  const u = new Uint32Array(src.buffer, src.byteOffset, src.length);
-  for (let i = 0; i < u.length; i++) {
-    const x = u[i], sign = x >>> 16 & 32768, e = x >>> 23 & 255, m = x & 8388607;
-    if (e === 255) {
-      dst[i] = sign | 31744 | (m ? 512 : 0);
-      continue;
-    }
-    const e16 = e - 112;
-    if (e16 >= 31) {
-      dst[i] = sign | 31744;
-      continue;
-    }
-    if (e16 <= 0) {
-      if (e16 < -10) {
-        dst[i] = sign;
-        continue;
-      }
-      const mm = m | 8388608, shift = 14 - e16, half = 1 << shift - 1, rem2 = mm & (1 << shift) - 1;
-      let h2 = mm >>> shift;
-      if (rem2 > half || rem2 === half && h2 & 1) h2++;
-      dst[i] = sign | h2;
-      continue;
-    }
-    let h = e16 << 10 | m >>> 13;
-    const rem = m & 8191;
-    if (rem > 4096 || rem === 4096 && h & 1) h++;
-    dst[i] = sign | h;
-  }
-}
-
-// src/convert.js
-function parseSafetensors(read) {
-  const head = read(0, 8);
-  const n = Number(new DataView(head.buffer, head.byteOffset, 8).getBigUint64(0, true));
-  if (!(n > 0 && n < 1e8)) throw new Error("\u6A21\u578B\u6587\u4EF6\u5934\u4E0D\u6B63\u786E");
-  const meta = JSON.parse(new TextDecoder().decode(read(8, n)));
-  return { base: 8 + n, tensors: meta };
-}
-function tensorInfo(st, name, shape) {
-  const t = st.tensors[name];
-  if (!t || t.dtype !== "F32") throw new Error(`\u6A21\u578B\u6587\u4EF6\u91CC\u6CA1\u6709\u9884\u671F\u7684\u5F20\u91CF ${name}`);
-  if (shape && (t.shape.length !== shape.length || t.shape.some((x, i) => x !== shape[i]))) throw new Error(`\u5F20\u91CF ${name} \u7684\u5F62\u72B6\u4E0E\u9884\u671F\u4E0D\u7B26`);
-  return { offset: st.base + t.data_offsets[0], bytes: t.data_offsets[1] - t.data_offsets[0], shape: t.shape };
-}
-var BLOCK = 8 << 20;
-function convertRun(read, offset, bytes, write, sha, tick) {
-  for (let o = 0; o < bytes; o += BLOCK) {
-    const len2 = Math.min(BLOCK, bytes - o);
-    const src = read(offset + o, len2);
-    const f32 = new Float32Array(src.buffer.slice(src.byteOffset, src.byteOffset + len2));
-    const out = new Uint16Array(len2 / 4);
-    f32ToF16(f32, out);
-    const b = new Uint8Array(out.buffer);
-    write(b);
-    sha.update(b);
-    tick(len2);
-  }
-}
-function buildEmbeddings(read, st, spec, write, tick = () => {
-}) {
-  const t = tensorInfo(st, spec.tensor, [spec.rows, spec.dim]);
-  const sha = new Sha256();
-  convertRun(read, t.offset, t.bytes, write, sha, tick);
-  if (sha.hex() !== spec.sha256) throw new Error("\u8BCD\u8868\u5411\u91CF\u8F6C\u6362\u7ED3\u679C\u4E0E\u53C2\u8003\u4E0D\u4E00\u81F4");
-}
-function buildWeights(read, st, spec, write, tick = () => {
-}) {
-  const sha = new Sha256();
-  let at = 0;
-  for (const r of spec.tensors) {
-    if (r.offset !== at) throw new Error("\u6743\u91CD\u6E05\u5355\u4E0D\u8FDE\u7EED");
-    const t = tensorInfo(st, r.tensor, r.shape);
-    const fp32 = r.dtype === "F32";
-    if (t.bytes !== r.bytes * (fp32 ? 1 : 2) || fp32 && r.transpose) throw new Error(`\u5F20\u91CF ${r.tensor} \u7684\u683C\u5F0F\u4E0E\u6E05\u5355\u4E0D\u7B26`);
-    if (fp32) {
-      const bytes = read(t.offset, t.bytes);
-      write(bytes);
-      sha.update(bytes);
-      tick(t.bytes);
-    } else if (!r.transpose) convertRun(read, t.offset, t.bytes, write, sha, tick);
-    else {
-      const [rows, cols] = t.shape;
-      const src = read(t.offset, t.bytes);
-      const a = new Float32Array(src.buffer.slice(src.byteOffset, src.byteOffset + t.bytes)), b = new Float32Array(a.length);
-      for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) b[j * rows + i] = a[i * cols + j];
-      const out = new Uint16Array(b.length);
-      f32ToF16(b, out);
-      const bytes = new Uint8Array(out.buffer);
-      write(bytes);
-      sha.update(bytes);
-      tick(t.bytes);
-    }
-    at += r.bytes;
-  }
-  if (at !== spec.bytes || sha.hex() !== spec.sha256) throw new Error("\u6743\u91CD\u8F6C\u6362\u7ED3\u679C\u4E0E\u53C2\u8003\u4E0D\u4E00\u81F4");
-}
-var sourceBytes = (st, manifest) => tensorInfo(st, manifest.embeddings.tensor).bytes + manifest.weights.tensors.reduce((a, r) => a + r.bytes * (r.dtype === "F32" ? 1 : 2), 0);
 
 // src/modelstore.js
 var DIR = "model-laya3-v1";
@@ -3407,7 +3309,6 @@ var CONNECT_MS = 2e4;
 var STALL_MS = 2e4;
 var MAX_FAILS = 8;
 var RUNTIME = { emb: "token_embeddings_fp16.bin", weights: "weights_fp16.bin", tok: "tokenizer.json", tokCfg: "tokenizer_config.json" };
-var flat = (p) => p.replaceAll("/", "__");
 var dir = async () => (await navigator.storage.getDirectory()).getDirectoryHandle(DIR, { create: true });
 async function readJson(d, name) {
   try {
@@ -3433,17 +3334,23 @@ async function remove(d, name) {
   } catch {
   }
 }
-async function isPrepared(manifest) {
+var local = (file) => file.path.split("/").pop();
+function storedHashes(st, manifest) {
+  if (st?.files) return st.files;
+  if (st?.prepared && st.prepared === manifest.weights?.sha256) return Object.fromEntries(manifest.files.map((f) => [local(f), f.sha256]));
+  return {};
+}
+async function sizeOf(d, name) {
   try {
-    const d = await dir(), st = await readJson(d, STATE);
-    if (st?.prepared !== manifest.weights.sha256) return false;
-    for (const [name, bytes] of [[RUNTIME.emb, manifest.embeddings.bytes], [RUNTIME.weights, manifest.weights.bytes]]) {
-      if ((await (await d.getFileHandle(name)).getFile()).size !== bytes) return false;
-    }
-    return true;
+    return (await (await d.getFileHandle(name)).getFile()).size;
   } catch {
-    return false;
+    return -1;
   }
+}
+async function missing(d, manifest) {
+  const have = storedHashes(await readJson(d, STATE), manifest), out = [];
+  for (const f of manifest.files) if (have[local(f)] !== f.sha256 || await sizeOf(d, local(f)) !== f.size) out.push(f);
+  return out;
 }
 async function fetchRange(url, from, to, signal) {
   const headers = from || to != null ? { Range: `bytes=${from}-${to ?? ""}` } : {};
@@ -3475,7 +3382,7 @@ async function rankSources(sources, path, log) {
   return timed.sort((a, b) => a.ms - b.ms).map((t) => t.s);
 }
 async function download(d, file, order, onProgress, isCancelled) {
-  const name = flat(file.path), part = name + ".part";
+  const name = local(file), part = name + ".part";
   const fh = await d.getFileHandle(part, { create: true });
   const h = await fh.createSyncAccessHandle();
   try {
@@ -3542,6 +3449,10 @@ async function download(d, file, order, onProgress, isCancelled) {
   await remove(d, name);
   await fh.move(name);
 }
+async function tidy(d, manifest) {
+  const keep = /* @__PURE__ */ new Set([STATE, ...manifest.files.flatMap((f) => [local(f), local(f) + ".part"])]);
+  for await (const name of d.keys()) if (!keep.has(name)) await remove(d, name);
+}
 async function readAll(d, name) {
   const h = await (await d.getFileHandle(name)).createSyncAccessHandle();
   try {
@@ -3556,49 +3467,13 @@ async function readAll(d, name) {
     h.close();
   }
 }
-async function convert(d, manifest, status) {
-  const srcName = flat(manifest.files[0].path);
-  const src = await (await d.getFileHandle(srcName)).createSyncAccessHandle();
-  try {
-    const read = (o, n) => {
-      const b = new Uint8Array(n);
-      let got = 0;
-      while (got < n) {
-        const k = src.read(b.subarray(got), { at: o + got });
-        if (!k) throw new Error("\u6A21\u578B\u6587\u4EF6\u8BFB\u53D6\u4E0D\u5B8C\u6574");
-        got += k;
-      }
-      return b;
-    };
-    const st = parseSafetensors(read);
-    const total = sourceBytes(st, manifest);
-    let done = 0;
-    const tick = (n) => {
-      done += n;
-      status({ stage: "convert", progress: done / total, text: `\u8F6C\u6362\u4E3A\u8FD0\u884C\u683C\u5F0F\u2026 ${Math.round(100 * done / total)}%` });
-    };
-    for (const [name, build, spec] of [[RUNTIME.emb, buildEmbeddings, manifest.embeddings], [RUNTIME.weights, buildWeights, manifest.weights]]) {
-      const out = await (await d.getFileHandle(name, { create: true })).createSyncAccessHandle();
-      try {
-        out.truncate(0);
-        let at = 0;
-        build(read, st, spec, (b) => {
-          out.write(b, { at });
-          at += b.length;
-        }, tick);
-        out.flush();
-      } finally {
-        out.close();
-      }
-    }
-  } finally {
-    src.close();
-  }
-}
 async function loadModel(manifest, { allowDownload, prefer, sources, status, isCancelled = () => false }) {
   const d = await dir();
-  if (!await isPrepared(manifest)) {
+  const need = await missing(d, manifest), before = await readJson(d, STATE);
+  if (!need.length && !before?.files) await writeJson(d, STATE, { files: storedHashes(before, manifest), done: true, at: Date.now() });
+  if (need.length) {
     if (!allowDownload) throw Object.assign(new Error("\u68C0\u6D4B\u6A21\u578B\u8FD8\u6CA1\u6709\u4E0B\u8F7D"), { code: "need-model" });
+    await tidy(d, manifest);
     try {
       await navigator.storage.persist?.();
     } catch {
@@ -3610,41 +3485,31 @@ async function loadModel(manifest, { allowDownload, prefer, sources, status, isC
     else {
       status({ stage: "probe", text: "\u6D4B\u8BD5\u4E0B\u8F7D\u6E90\u2026" });
       let note = "";
-      order = await rankSources(all, manifest.files[0].path, (t) => {
+      order = await rankSources(all, need[0].path, (t) => {
         note = t;
       });
       status({ stage: "probe", text: "\u5F00\u59CB\u4E0B\u8F7D\u2026", note: `\u4E0B\u8F7D\u6E90\u6D4B\u901F:${note}` });
     }
-    const totalBytes = manifest.files.reduce((a, f) => a + f.size, 0);
+    const kept = storedHashes(before, manifest);
+    const had = !!(before?.done || before?.had || before?.prepared);
+    const files = Object.fromEntries(manifest.files.filter((f) => !need.includes(f)).map((f) => [local(f), kept[local(f)]]));
+    const totalBytes = need.reduce((a, f) => a + f.size, 0);
     let base = 0;
-    for (const file of manifest.files) {
-      const name = flat(file.path);
-      let have = 0;
-      try {
-        have = (await (await d.getFileHandle(name)).getFile()).size;
-      } catch {
-        have = -1;
-      }
-      if (have !== file.size) {
-        await download(d, file, order, (p) => {
-          const mb = (x) => (x / 1e6).toFixed(0);
-          status({
-            stage: "download",
-            progress: (base + p.done) / totalBytes,
-            text: p.verifying ? `\u6821\u9A8C ${file.path}\u2026` : `\u4E0B\u8F7D\u6A21\u578B ${mb(base + p.done)} / ${mb(totalBytes)} MB \xB7 ${p.source.name}` + (p.speed ? ` \xB7 ${(p.speed / 1e6).toFixed(1)} MB/s` : ""),
-            note: p.note
-          });
-        }, isCancelled);
-      }
+    for (const file of need) {
+      await download(d, file, order, (p) => {
+        const mb = (x) => (x / 1e6).toFixed(0);
+        status({
+          stage: "download",
+          progress: (base + p.done) / totalBytes,
+          text: p.verifying ? `\u6821\u9A8C ${file.path}\u2026` : `\u4E0B\u8F7D\u6A21\u578B ${mb(base + p.done)} / ${mb(totalBytes)} MB \xB7 ${p.source.name}` + (p.speed ? ` \xB7 ${(p.speed / 1e6).toFixed(1)} MB/s` : ""),
+          note: p.note
+        });
+      }, isCancelled);
+      files[local(file)] = file.sha256;
+      await writeJson(d, STATE, { files, had, at: Date.now() });
       base += file.size;
     }
-    await convert(d, manifest, status);
-    for (const [from, to] of [[flat(manifest.files[1].path), RUNTIME.tok], [flat(manifest.files[2].path), RUNTIME.tokCfg]]) {
-      await remove(d, to);
-      await (await d.getFileHandle(from)).move(to);
-    }
-    await writeJson(d, STATE, { prepared: manifest.weights.sha256, at: Date.now() });
-    await remove(d, flat(manifest.files[0].path));
+    await writeJson(d, STATE, { files, done: true, at: Date.now() });
   }
   status({ stage: "embeddings", text: "\u8BFB\u53D6\u8BCD\u8868\u5411\u91CF\u2026" });
   const emb = await readAll(d, RUNTIME.emb);

@@ -12,7 +12,7 @@ if (!existsSync(`${src}/inference_config.json`)) throw new Error(`missing ${src}
 const mcfg = JSON.parse(readFileSync(`${src}/inference_config.json`, "utf8"));
 const sizeMb = Math.round(readdirSync(src).reduce((a, f) => a + statSync(`${src}/${f}`).size, 0) / 1e6);
 const man = existsSync(`${src}/model_manifest.json`) ? JSON.parse(readFileSync(`${src}/model_manifest.json`, "utf8")) : null;
-const modelInfo = { remote: !!man, downloadMb: man ? Math.round(man.files.reduce((a, f) => a + f.size, 0) / 1e6) : 0, storedMb: man ? Math.round((man.embeddings.bytes + man.weights.bytes + man.files[1].size) / 1e6) : 0, modelAi: mcfg.model_ai_threshold, kind: mcfg.kind ?? "seq", name: mcfg.name ?? "laya-seqxgpt-zh-ai-detector", sizeMb, token: mcfg.token_threshold, strong: mcfg.strong_threshold ?? 0.9, ai: mcfg.ai_threshold };
+const modelInfo = { remote: !!man, downloadMb: man ? Math.round(man.files.reduce((a, f) => a + f.size, 0) / 1e6) : 0, storedMb: man ? Math.round(man.files.reduce((a, f) => a + f.size, 0) / 1e6) : 0, modelAi: mcfg.model_ai_threshold, kind: mcfg.kind ?? "seq", name: mcfg.name ?? "laya-seqxgpt-zh-ai-detector", sizeMb, token: mcfg.token_threshold, strong: mcfg.strong_threshold ?? 0.9, ai: mcfg.ai_threshold };
 // The project website on GitHub Pages: it serves the latest allowlist. A fork can point SITE_URL / REPO at its own.
 const SITE = process.env.SITE_URL || "https://sibozhu.github.io/ZhiHuman/", REPO = process.env.REPO || "Sibozhu/ZhiHuman";
 // The reviewed allowlist is compiled into the side panel, so matching works offline and from the first card.

@@ -1,16 +1,18 @@
 // Model files in the browser's private storage (OPFS). Runs in the worker.
-// First use: download the published files from Hugging Face or ModelScope (whichever answers faster,
-// switching and resuming if one stalls), verify their SHA-256, convert to the two runtime files, and
-// delete the 1.2 GB download. Later uses read the two runtime files directly.
+// The package carries the graph and model_manifest.json; the manifest lists the files to keep here, each
+// with its size and SHA-256. Missing or outdated files are downloaded from Hugging Face or ModelScope
+// (whichever answers faster, switching and resuming if one stalls) and verified before use.
+//
+// Updating the model in a later version: publish the new files, replace model_manifest.json (and the graph).
+// Files are tracked by hash, so an installed copy downloads only the files whose hash changed, keeps the
+// rest, and drops what the new manifest no longer lists. A file is replaced only after its download verifies.
 import { Sha256 } from "./sha256.js";
-import { parseSafetensors, buildEmbeddings, buildWeights, sourceBytes } from "./convert.js";
 
 const DIR = "model-laya3-v1";
 const STATE = "state.json";
 const PROBE_BYTES = 256 * 1024, PROBE_MS = 8000, CONNECT_MS = 20000, STALL_MS = 20000, MAX_FAILS = 8;
 const RUNTIME = { emb: "token_embeddings_fp16.bin", weights: "weights_fp16.bin", tok: "tokenizer.json", tokCfg: "tokenizer_config.json" };
 
-const flat = (p) => p.replaceAll("/", "__");
 const dir = async () => (await navigator.storage.getDirectory()).getDirectoryHandle(DIR, { create: true });
 async function readJson(d, name) { try { return JSON.parse(await (await (await d.getFileHandle(name)).getFile()).text()); } catch { return null; } }
 async function writeJson(d, name, obj) {
@@ -19,17 +21,33 @@ async function writeJson(d, name, obj) {
 }
 async function remove(d, name) { try { await d.removeEntry(name); } catch { /* not there */ } }
 
-// True when the runtime files are in place for this manifest. Cheap; also callable from the side panel page.
-export async function isPrepared(manifest) {
-  try {
-    const d = await dir(), st = await readJson(d, STATE);
-    if (st?.prepared !== manifest.weights.sha256) return false;
-    for (const [name, bytes] of [[RUNTIME.emb, manifest.embeddings.bytes], [RUNTIME.weights, manifest.weights.bytes]]) {
-      if ((await (await d.getFileHandle(name)).getFile()).size !== bytes) return false;
-    }
-    return true;
-  } catch { return false; }
+// Which stored file holds each manifest file: its last path segment.
+const local = (file) => file.path.split("/").pop();
+
+// Hash of each stored file, by name. Versions up to 0.8.0 converted a float32 download in the browser and
+// recorded only the weights hash; what they stored is byte-identical to the published FP16 files.
+function storedHashes(st, manifest) {
+  if (st?.files) return st.files;
+  if (st?.prepared && st.prepared === manifest.weights?.sha256) return Object.fromEntries(manifest.files.map((f) => [local(f), f.sha256]));
+  return {};
 }
+async function sizeOf(d, name) { try { return (await (await d.getFileHandle(name)).getFile()).size; } catch { return -1; } }
+// The manifest files that still have to be downloaded.
+async function missing(d, manifest) {
+  const have = storedHashes(await readJson(d, STATE), manifest), out = [];
+  for (const f of manifest.files) if (have[local(f)] !== f.sha256 || (await sizeOf(d, local(f))) !== f.size) out.push(f);
+  return out;
+}
+
+// What the stored copy needs for this manifest. Cheap; also callable from the side panel page.
+//   ready: every file is in place.  bytes: how much is left to download.  update: an older model is stored.
+export async function modelStatus(manifest) {
+  try {
+    const d = await dir(), st = await readJson(d, STATE), need = await missing(d, manifest);
+    return { ready: need.length === 0, bytes: need.reduce((a, f) => a + f.size, 0), update: need.length > 0 && !!(st?.done || st?.had || st?.prepared) };
+  } catch { return { ready: false, bytes: manifest.files.reduce((a, f) => a + f.size, 0), update: false }; }
+}
+export async function isPrepared(manifest) { return (await modelStatus(manifest)).ready; }
 
 export async function removeAll() { try { await (await navigator.storage.getDirectory()).removeEntry(DIR, { recursive: true }); } catch { /* nothing stored */ } }
 
@@ -58,7 +76,7 @@ async function rankSources(sources, path, log) {
 
 // Download one file into `<name>.part`, resuming from whatever is already there, then verify its hash.
 async function download(d, file, order, onProgress, isCancelled) {
-  const name = flat(file.path), part = name + ".part";
+  const name = local(file), part = name + ".part";
   const fh = await d.getFileHandle(part, { create: true });
   const h = await fh.createSyncAccessHandle();
   try {
@@ -110,6 +128,12 @@ async function download(d, file, order, onProgress, isCancelled) {
   await fh.move(name);
 }
 
+// Remove what this manifest does not use: files of an older model, and downloads an older version left unfinished.
+async function tidy(d, manifest) {
+  const keep = new Set([STATE, ...manifest.files.flatMap((f) => [local(f), local(f) + ".part"])]);
+  for await (const name of d.keys()) if (!keep.has(name)) await remove(d, name);
+}
+
 async function readAll(d, name) {
   const h = await (await d.getFileHandle(name)).createSyncAccessHandle();
   try {
@@ -119,26 +143,15 @@ async function readAll(d, name) {
   } finally { h.close(); }
 }
 
-async function convert(d, manifest, status) {
-  const srcName = flat(manifest.files[0].path);
-  const src = await (await d.getFileHandle(srcName)).createSyncAccessHandle();
-  try {
-    const read = (o, n) => { const b = new Uint8Array(n); let got = 0; while (got < n) { const k = src.read(b.subarray(got), { at: o + got }); if (!k) throw new Error("模型文件读取不完整"); got += k; } return b; };
-    const st = parseSafetensors(read);
-    const total = sourceBytes(st, manifest); let done = 0;
-    const tick = (n) => { done += n; status({ stage: "convert", progress: done / total, text: `转换为运行格式… ${Math.round((100 * done) / total)}%` }); };
-    for (const [name, build, spec] of [[RUNTIME.emb, buildEmbeddings, manifest.embeddings], [RUNTIME.weights, buildWeights, manifest.weights]]) {
-      const out = await (await d.getFileHandle(name, { create: true })).createSyncAccessHandle();
-      try { out.truncate(0); let at = 0; build(read, st, spec, (b) => { out.write(b, { at }); at += b.length; }, tick); out.flush(); } finally { out.close(); }
-    }
-  } finally { src.close(); }
-}
-
-// Makes sure the runtime files exist (downloading and converting if allowed) and returns their bytes.
+// Makes sure the files exist (downloading what is missing, if allowed) and returns their contents.
 export async function loadModel(manifest, { allowDownload, prefer, sources, status, isCancelled = () => false }) {
   const d = await dir();
-  if (!(await isPrepared(manifest))) {
+  const need = await missing(d, manifest), before = await readJson(d, STATE);
+  // Rewrite a record left by 0.8.0 or earlier, so a later model update can tell which files it may keep.
+  if (!need.length && !before?.files) await writeJson(d, STATE, { files: storedHashes(before, manifest), done: true, at: Date.now() });
+  if (need.length) {
     if (!allowDownload) throw Object.assign(new Error("检测模型还没有下载"), { code: "need-model" });
+    await tidy(d, manifest); // free the space first
     try { await navigator.storage.persist?.(); } catch { /* best effort */ }
     const all = sources ?? manifest.sources;
     let order = all;
@@ -146,27 +159,26 @@ export async function loadModel(manifest, { allowDownload, prefer, sources, stat
     if (chosen) order = [chosen, ...all.filter((s) => s !== chosen)];
     else {
       status({ stage: "probe", text: "测试下载源…" });
-      let note = ""; order = await rankSources(all, manifest.files[0].path, (t) => { note = t; });
+      let note = ""; order = await rankSources(all, need[0].path, (t) => { note = t; });
       status({ stage: "probe", text: "开始下载…", note: `下载源测速:${note}` });
     }
-    const totalBytes = manifest.files.reduce((a, f) => a + f.size, 0);
+    // Start the record over in the current format, keeping only what this manifest still uses.
+    const kept = storedHashes(before, manifest);
+    const had = !!(before?.done || before?.had || before?.prepared); // a complete model was stored before: this is an update
+    const files = Object.fromEntries(manifest.files.filter((f) => !need.includes(f)).map((f) => [local(f), kept[local(f)]]));
+    const totalBytes = need.reduce((a, f) => a + f.size, 0);
     let base = 0;
-    for (const file of manifest.files) {
-      const name = flat(file.path);
-      let have = 0; try { have = (await (await d.getFileHandle(name)).getFile()).size; } catch { have = -1; }
-      if (have !== file.size) {
-        await download(d, file, order, (p) => {
-          const mb = (x) => (x / 1e6).toFixed(0);
-          status({ stage: "download", progress: (base + p.done) / totalBytes,
-            text: p.verifying ? `校验 ${file.path}…` : `下载模型 ${mb(base + p.done)} / ${mb(totalBytes)} MB · ${p.source.name}` + (p.speed ? ` · ${(p.speed / 1e6).toFixed(1)} MB/s` : ""), note: p.note });
-        }, isCancelled);
-      }
+    for (const file of need) {
+      await download(d, file, order, (p) => {
+        const mb = (x) => (x / 1e6).toFixed(0);
+        status({ stage: "download", progress: (base + p.done) / totalBytes,
+          text: p.verifying ? `校验 ${file.path}…` : `下载模型 ${mb(base + p.done)} / ${mb(totalBytes)} MB · ${p.source.name}` + (p.speed ? ` · ${(p.speed / 1e6).toFixed(1)} MB/s` : ""), note: p.note });
+      }, isCancelled);
+      files[local(file)] = file.sha256;
+      await writeJson(d, STATE, { files, had, at: Date.now() });
       base += file.size;
     }
-    await convert(d, manifest, status);
-    for (const [from, to] of [[flat(manifest.files[1].path), RUNTIME.tok], [flat(manifest.files[2].path), RUNTIME.tokCfg]]) { await remove(d, to); await (await d.getFileHandle(from)).move(to); }
-    await writeJson(d, STATE, { prepared: manifest.weights.sha256, at: Date.now() });
-    await remove(d, flat(manifest.files[0].path)); // the 1.2 GB download is no longer needed
+    await writeJson(d, STATE, { files, done: true, at: Date.now() });
   }
   status({ stage: "embeddings", text: "读取词表向量…" });
   const emb = await readAll(d, RUNTIME.emb);
