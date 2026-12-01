@@ -320,14 +320,13 @@ function dropMarks(key) {
   for (const r of m.ranges) for (const name of Object.values(HL)) globalThis.CSS?.highlights?.get(name)?.delete(r);
   marks.delete(key);
 }
-// Find the flagged sentences in the expanded card, in reading order. Returns how many were found, or
-// null when the card is still collapsed (the highlights appear once it is expanded).
+// Find the flagged sentences in whatever text the card shows now, in reading order. Returns how many were
+// found. A collapsed card shows only an excerpt, so few or none are found until the reader expands it; the
+// search is repeated whenever the card's text changes. It does not rely on recognising the expanded state.
 function applyMarks(key) {
   const st = states.get(key), before = marks.get(key);
   if (!st?.hl || !st.flagged || !globalThis.CSS?.highlights || typeof Highlight !== "function") return 0;
-  const open = [...(cards.get(key) ?? [])].filter((card) => card.isConnected && isExpanded(card));
-  if (!open.length) { dropMarks(key); return null; }
-  const roots = open.map((card) => card.querySelector(".RichContent-inner") ?? card.querySelector('[itemprop="text"], .RichText')).filter(Boolean);
+  const roots = [...(cards.get(key) ?? [])].filter((card) => card.isConnected).map((card) => card.querySelector(".RichContent") ?? card);
   const indexes = roots.map(textIndex), tried = indexes.map((i) => i.text.length).join();
   // Nothing to redo while the same text is still in place.
   if (before && before.tried === tried && before.ranges.every((r) => r.startContainer.isConnected)) return before.ranges.length;
@@ -362,7 +361,9 @@ function showMarks(key) {
   if (!globalThis.CSS?.highlights) { setState(key, { ...st, hl: null }); hint(key, "这个浏览器不支持句子高亮"); return; }
   if (!st.flagged.length) { setState(key, { ...st, hl: null }); hint(key, "这一条没有被标记的句子"); return; }
   const n = applyMarks(key);
-  if (n === null) hint(key, "展开全文后会显示句子高亮");
+  if (n >= st.flagged.length) return;
+  const collapsed = [...(cards.get(key) ?? [])].some((card) => card.isConnected && !isExpanded(card));
+  if (collapsed) hint(key, "展开全文后会显示全部句子高亮");
   else if (n === 0) hint(key, "没能在页面里找到被标记的句子");
 }
 
@@ -382,7 +383,13 @@ function onBadge(card) {
 }
 function badgeEvent(e) {
   const b = e.target instanceof Element ? e.target.closest(`.${BADGE}`) : null;
-  if (!b) return;
+  if (!b) {
+    // A click elsewhere in a card that has highlights requested (阅读全文, 收起): look at its text again once it has settled.
+    const card = e.type === "click" && e.target instanceof Element ? e.target.closest(".ContentItem") : null;
+    const key = card?.dataset.zhaiKey;
+    if (key && states.get(key)?.hl) for (const ms of [400, 1200, 3000]) setTimeout(() => { if (states.get(key)?.hl && states.get(key).flagged) applyMarks(key); }, ms);
+    return;
+  }
   if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
   const card = b.closest(".ContentItem");
   if (!card) return;

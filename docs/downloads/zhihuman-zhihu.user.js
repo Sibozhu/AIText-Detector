@@ -526,12 +526,7 @@ ${st.allow.text}` : "") + (st.hl ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u676
   function applyMarks(key) {
     const st = states.get(key), before = marks.get(key);
     if (!st?.hl || !st.flagged || !globalThis.CSS?.highlights || typeof Highlight !== "function") return 0;
-    const open = [...cards.get(key) ?? []].filter((card) => card.isConnected && isExpanded(card));
-    if (!open.length) {
-      dropMarks(key);
-      return null;
-    }
-    const roots = open.map((card) => card.querySelector(".RichContent-inner") ?? card.querySelector('[itemprop="text"], .RichText')).filter(Boolean);
+    const roots = [...cards.get(key) ?? []].filter((card) => card.isConnected).map((card) => card.querySelector(".RichContent") ?? card);
     const indexes = roots.map(textIndex), tried = indexes.map((i) => i.text.length).join();
     if (before && before.tried === tried && before.ranges.every((r) => r.startContainer.isConnected)) return before.ranges.length;
     dropMarks(key);
@@ -581,7 +576,9 @@ ${st.allow.text}` : "") + (st.hl ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u676
       return;
     }
     const n = applyMarks(key);
-    if (n === null) hint(key, "\u5C55\u5F00\u5168\u6587\u540E\u4F1A\u663E\u793A\u53E5\u5B50\u9AD8\u4EAE");
+    if (n >= st.flagged.length) return;
+    const collapsed = [...cards.get(key) ?? []].some((card) => card.isConnected && !isExpanded(card));
+    if (collapsed) hint(key, "\u5C55\u5F00\u5168\u6587\u540E\u4F1A\u663E\u793A\u5168\u90E8\u53E5\u5B50\u9AD8\u4EAE");
     else if (n === 0) hint(key, "\u6CA1\u80FD\u5728\u9875\u9762\u91CC\u627E\u5230\u88AB\u6807\u8BB0\u7684\u53E5\u5B50");
   }
   function onBadge(card) {
@@ -617,7 +614,14 @@ ${st.allow.text}` : "") + (st.hl ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u676
   }
   function badgeEvent(e) {
     const b = e.target instanceof Element ? e.target.closest(`.${BADGE}`) : null;
-    if (!b) return;
+    if (!b) {
+      const card2 = e.type === "click" && e.target instanceof Element ? e.target.closest(".ContentItem") : null;
+      const key = card2?.dataset.zhaiKey;
+      if (key && states.get(key)?.hl) for (const ms of [400, 1200, 3e3]) setTimeout(() => {
+        if (states.get(key)?.hl && states.get(key).flagged) applyMarks(key);
+      }, ms);
+      return;
+    }
     if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
     const card = b.closest(".ContentItem");
     if (!card) return;
