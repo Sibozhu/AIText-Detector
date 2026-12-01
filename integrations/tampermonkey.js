@@ -32,6 +32,9 @@ const reconnect = startZhihuFeed(() => {
     } },
     onDisconnect: { addListener: (listener) => { disconnect = listener; } },
   };
+}, {
+  // A click on a badge that cannot be scored yet opens the panel, where the model is prepared.
+  openPanel: () => { if (panel.hidden) toggle.click(); },
 });
 
 toggle.addEventListener("click", () => {

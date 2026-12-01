@@ -41,7 +41,10 @@
     <label title="打开后,切换标签页或打开新页面时自动检测,不用再点扩展图标。需要授权扩展读取你打开的网页。"><input type="checkbox" id="opt-follow"> 切换页面时自动检测</label>
   </div>
   <div class="row opt">
-    <label title="保持侧边栏打开，知乎首页、搜索结果和问题页会在各回答或文章旁显示检测标记。"><input type="checkbox" id="opt-feed" checked> 知乎卡片自动检测</label>
+    <label title="知乎首页、搜索结果和问题页会在各回答或文章旁显示检测标记。点已检测的标记,可以在那一条里高亮有 AI 信号的句子。"><input type="checkbox" id="opt-feed" checked> 知乎卡片自动检测</label>
+  </div>
+  <div class="row opt sub">
+    <label title="打开后,关掉侧边栏也会继续检测知乎卡片:模型在后台运行,十分钟没有检测就释放内存。关闭后,只在侧边栏打开时检测。"><input type="checkbox" id="opt-feed-bg" checked> 侧边栏关闭时也检测</label>
   </div>
   <p id="feed-stats" class="hint" hidden></p>
   <div class="row opt">
