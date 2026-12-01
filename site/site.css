@@ -113,8 +113,8 @@ h3 { font-size: 20px; line-height: 1.35; margin: 0 0 8px; }
 @media (min-width: 860px) { .section-head { grid-template-columns: 5fr 6fr; align-items: end; } .section-head .lead { margin: 0; } }
 .frame { margin: 0; border: 1px solid var(--rule); border-radius: 10px; background: var(--paper-2); box-shadow: var(--shadow); overflow: hidden; }
 .policy h2 { margin-top: 44px; }
-/* On a phone the whole demo image is too small to read, so show its screenshot panel instead. */
-@media (max-width: 600px) { .frame img.demo { aspect-ratio: 1 / 1; object-fit: cover; object-position: 82% 50%; } }
+/* On a phone the whole demo image is too small to read, so show the two browser windows on its right. */
+@media (max-width: 600px) { .frame img.demo { aspect-ratio: 1 / 1; object-fit: cover; object-position: 100% 50%; } }
 .frame figcaption { padding: 10px 16px; border-top: 1px solid var(--rule); font-size: 13.5px; color: var(--ink-3); }
 
 .split { display: grid; gap: 40px; }
