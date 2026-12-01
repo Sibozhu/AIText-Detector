@@ -213,7 +213,7 @@ async function passesSelfCheck(sess) {
   return { ok: dBin <= tol && dGen <= tol && dSeg <= tol, dBin, dGen, dSeg };
 }
 
-async function init({ forceBackend, allowDownload, prefer, testSources }) {
+async function init({ forceBackend, noHalf, allowDownload, prefer, testSources }) {
   const t0 = performance.now();
   ort.env.wasm.wasmPaths = BASE + "ort/";
   const cores = navigator.hardwareConcurrency || 4;
@@ -259,6 +259,7 @@ async function init({ forceBackend, allowDownload, prefer, testSources }) {
 
   model ??= await fetchBytes("encoder_w16.onnx", (f) => post({ type: "status", stage: "model", progress: f, text: "读取模型权重…" }));
 
+  // Sessions to try, in order: { ep, half }. `half` is the float16 graph, which needs half-precision shaders on the GPU.
   let gpuNote = "";
   const tryOrder = [];
   if (forceBackend !== "wasm") {
@@ -266,27 +267,31 @@ async function init({ forceBackend, allowDownload, prefer, testSources }) {
     try { adapter = navigator.gpu ? await navigator.gpu.requestAdapter() : null; } catch { adapter = null; }
     // A software (fallback) adapter is far slower than WASM for this model: skip it unless forced.
     const software = !!adapter && (adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter) === true;
-    if (adapter && (!software || forceBackend === "webgpu")) tryOrder.push("webgpu");
-    else gpuNote = adapter ? "只有软件渲染的 WebGPU,改用 CPU" : "此浏览器没有可用的 WebGPU";
+    if (adapter && (!software || forceBackend === "webgpu")) {
+      if (cfg.graph_fp16 && !noHalf && adapter.features.has("shader-f16")) tryOrder.push({ ep: "webgpu", half: true });
+      tryOrder.push({ ep: "webgpu", half: false });
+    } else gpuNote = adapter ? "只有软件渲染的 WebGPU,改用 CPU" : "此浏览器没有可用的 WebGPU";
   }
-  if (forceBackend !== "webgpu") tryOrder.push("wasm");
+  if (forceBackend !== "webgpu") tryOrder.push({ ep: "wasm", half: false });
 
   const failures = [];
-  for (const ep of tryOrder) {
+  let modelHalf = null;
+  for (const { ep, half } of tryOrder) {
     post({ type: "status", stage: "session", text: ep === "webgpu" ? "在显卡上初始化模型(WebGPU)…" : "在 CPU 上初始化模型(WASM)…" });
     let sess;
     try {
-      sess = await createSession(model, ep);
+      if (half) modelHalf ??= await fetchBytes(cfg.graph_fp16);
+      sess = await createSession(half ? modelHalf : model, ep);
       const chk = await passesSelfCheck(sess);
       if (!chk.ok) throw new Error(`自检未通过(logit 偏差 ${chk.dBin.toFixed(3)} / ${chk.dGen.toFixed(3)} / ${chk.dSeg.toFixed(3)})`);
       session = sess;
-      backendInfo = { backend: ep, threads: ep === "wasm" ? ort.env.wasm.numThreads : null, isolated, selfCheck: chk, loadMs: Math.round(performance.now() - t0), note: failures.join(";") || gpuNote };
+      backendInfo = { backend: ep, half, threads: ep === "wasm" ? ort.env.wasm.numThreads : null, isolated, selfCheck: chk, loadMs: Math.round(performance.now() - t0), note: failures.join(";") || gpuNote };
       externalData = null; // the session holds its own copy now
       post({ type: "ready", info: backendInfo, aiThreshold: cfg.ai_threshold, tokenThreshold: cfg.token_threshold, strongThreshold: cfg.strong_threshold ?? 0.9,
         modelKind: kind, modelName: cfg.name ?? "laya-seqxgpt-zh-ai-detector", maxLength: cfg.max_length });
       return;
     } catch (e) {
-      failures.push(`${ep} 不可用:${e?.message ?? e}`);
+      failures.push(`${ep}${half ? "(float16)" : ""} 不可用:${e?.message ?? e}`);
       try { await sess?.release(); } catch { /* ignore */ }
     }
   }

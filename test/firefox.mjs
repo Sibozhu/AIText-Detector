@@ -11,7 +11,7 @@ check(ff.manifest_version === 3, "still manifest v3");
 check(ff.background?.scripts?.join() === "background.js", "background runs as an event page");
 check(!("service_worker" in (ff.background ?? {})), "no service worker: Firefox has none for extensions");
 check(!("side_panel" in ff), "no side_panel key");
-check(!ff.permissions.includes("sidePanel"), "no sidePanel permission");
+check(!ff.permissions.includes("sidePanel") && !ff.permissions.includes("offscreen"), "no sidePanel or offscreen permission");
 check(ff.sidebar_action?.default_panel === "sidepanel.html", "the sidebar shows the side panel page");
 check(ff.sidebar_action?.default_icon?.["16"] === chromeManifest.action.default_icon["16"], "the sidebar copies the toolbar icon");
 check(ff.sidebar_action?.default_title === chromeManifest.action.default_title, "the sidebar copies the toolbar title");
@@ -21,7 +21,7 @@ for (const key of ["minimum_chrome_version", "cross_origin_embedder_policy", "cr
 }
 check(ff.browser_specific_settings?.gecko?.strict_min_version === "128.0", "minimum version covers world: MAIN content scripts");
 check(/^[^@\s]+@[^@\s]+$/.test(ff.browser_specific_settings?.gecko?.id ?? ""), "gecko id is set: " + ff.browser_specific_settings?.gecko?.id);
-check(ff.permissions.join() === chromeManifest.permissions.filter((p) => p !== "sidePanel").join(), "keeps every permission except sidePanel: " + ff.permissions.join());
+check(ff.permissions.join() === chromeManifest.permissions.filter((p) => p !== "sidePanel" && p !== "offscreen").join(), "keeps every permission except sidePanel and offscreen: " + ff.permissions.join());
 check(ff.host_permissions.join() === chromeManifest.host_permissions.join(), "host permissions carry over");
 check(ff.content_scripts.length === chromeManifest.content_scripts.length && ff.content_scripts[0].world === "MAIN", "content scripts carry over, including the MAIN-world page helper");
 check(ff.action.default_title === chromeManifest.action.default_title, "the toolbar button carries over");

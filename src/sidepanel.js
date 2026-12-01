@@ -1,9 +1,10 @@
 import { makeChunks } from "./chunk.js";
 import { sentenceLevel, summarizeChunk } from "./score_summary.js";
-import { initFeed } from "./feed.js";
+import { RemoteWorker, openEngine, send as toEngine } from "./engine_client.js";
 import { modelStatus, removeAll } from "./modelstore.js";
 import { countTextChars, MIN_TEXT_CHARS, shortTextMessage } from "./text_length.js";
-import { createMatcher, describeMatch } from "./allowlist.js";
+import { describeMatch } from "./allowlist.js";
+import { getAllow, allowLink, loadAllowlist } from "./allowlist_store.js";
 import { ext } from "./ext.js";
 
 const $ = (id) => document.getElementById(id);
@@ -12,7 +13,7 @@ document.title = extensionName;
 $("extension-name").textContent = extensionName;
 
 const els = { engine: $("engine"), status: $("status"), progress: $("progress"), page: $("btn-page"), stop: $("btn-stop"),
-  text: $("text"), btnText: $("btn-text"), follow: $("opt-follow"), hl: $("opt-hl"), feed: $("opt-feed"),
+  text: $("text"), btnText: $("btn-text"), follow: $("opt-follow"), hl: $("opt-hl"), feed: $("opt-feed"), feedBg: $("opt-feed-bg"),
   gWeak: $("g-weak"), gStrong: $("g-strong"), gNum: $("g-num"), clear: $("btn-clear"), chunk: $("chunk"), summary: $("summary"),
   sumTitle: $("sum-title"), sumLine: $("sum-line"), sumMeta: $("sum-meta"), sumDoc: $("sum-doc"), sumScope: $("sum-scope"), sumHl: $("sum-hl"), list: $("chunks"),
   sumReport: $("sum-report"), allowBox: $("allow-box"), allowText: $("allow-text"), allowLink: $("allow-link"), anyway: $("btn-anyway") };
@@ -46,6 +47,13 @@ const EN_STOP = new Set("the of and to in is that for it with as was on are be t
 
 let worker = null, ready = null, engine = null, aiThr = null, tokThr = null, modelName = "";
 let fallbackBackend = null; // set to "wasm" after the GPU backend fails at run time
+let noHalf = false; // set after the float16 graph fails at run time: the GPU is tried again with the float32 graph first
+// What to change before the model is loaded again after a backend failure. Returns a note for the status line.
+function stepDown() {
+  if (engine?.backend !== "webgpu") return "";
+  if (engine.half) { noHalf = true; return "(改用单精度计算)"; }
+  fallbackBackend = "wasm"; return "(改用 CPU)";
+}
 let jobSeq = 0, job = null;
 let runSeq = 0;      // bumped whenever a run is started or abandoned; stale async steps check it
 let scoring = false; // true while the worker is working through the current job
@@ -64,19 +72,19 @@ function setBusy(busy) {
 }
 
 function describeEngine(info) {
-  const where = info.backend === "webgpu" ? "显卡(WebGPU)" : `CPU(WASM,${info.threads} 线程)`;
+  const where = info.backend === "webgpu" ? `显卡(WebGPU${info.half ? ",半精度" : ""})` : `CPU(WASM,${info.threads} 线程)`;
   return `${modelName} · 本机推理:${where} · 加载 ${(info.loadMs / 1000).toFixed(1)} 秒` + (info.note ? ` · ${info.note}` : "");
 }
 
 function resetWorker() {
   worker?.terminate(); worker = null; ready = null; engine = null;
   els.engine.textContent = "模型未加载";
-  feed?.onWorkerReset();
 }
 
 function startWorker() {
   if (ready) return ready;
-  const w = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+  // The worker itself lives in the background page (offscreen.js), shared with the zhihu badges.
+  const w = new RemoteWorker();
   worker = w;
   ready = new Promise((resolve, reject) => {
     w.addEventListener("message", (ev) => {
@@ -97,9 +105,6 @@ function startWorker() {
         resolve();
       } else if (m.type === "error" && m.phase === "init") {
         reject(Object.assign(new Error(m.message), { code: m.code }));
-      } else if (feed?.onWorkerMessage(m)) {
-        // A list-badge job hit a backend failure: reload the model, on the CPU if the GPU was in use.
-        if (m.type === "error" && m.fatal) { if (engine?.backend === "webgpu") fallbackBackend = "wasm"; resetWorker(); }
       } else onJobMessage(m);
     });
     w.addEventListener("error", (e) => {
@@ -113,7 +118,7 @@ function startWorker() {
     });
   });
   ready.catch(() => { if (w === worker) resetWorker(); });
-  w.postMessage({ type: "init", forceBackend: fallbackBackend ?? params.get("backend"), allowDownload: modelBusy, prefer: document.getElementById("model-src")?.value || null, testSources: TEST_SOURCES });
+  w.postMessage({ type: "init", forceBackend: fallbackBackend ?? params.get("backend"), noHalf: noHalf || params.get("half") === "0", allowDownload: modelBusy, prefer: document.getElementById("model-src")?.value || null, testSources: TEST_SOURCES });
   return ready;
 }
 
@@ -180,11 +185,29 @@ async function clearHighlights() {
   if (job) { job.hl = new Array(job.chunks.length); els.sumHl.hidden = true; }
 }
 
+// The heading of a post on a discussion page, shown above its first chunk with that post's own totals.
+function renderGroup(g) {
+  const el = els.list.children[g.from]?.querySelector(".group"); if (!el) return;
+  const done = job.results.slice(g.from, g.to).filter(Boolean);
+  const tot = { chars: 0, weakChars: 0, strongChars: 0, sents: 0, flagged: 0 };
+  for (const r of done) { const st = chunkStats(r); for (const k of Object.keys(tot)) tot[k] += st[k]; }
+  const pct = Math.round((100 * (tot.weakChars + tot.strongChars)) / Math.max(1, tot.chars));
+  el.querySelector(".group-stat").textContent = !done.length ? "" : `${tot.sents} 句中 ${tot.flagged} 句有 AI 信号 · ${pct}%` + (done.length < g.to - g.from ? "(检测中)" : "");
+  el.dataset.level = !done.length ? "" : tot.strongChars ? "strong" : tot.flagged ? "weak" : "below";
+}
+
 function renderPending(chunks) {
   els.list.replaceChildren(...chunks.map((text, i) => {
     const li = document.createElement("li");
     li.className = "chunk pending";
     li.dataset.index = String(i);
+    const g = job?.groups?.find((x) => x.from === i);
+    if (g) {
+      const head = document.createElement("div"); head.className = "group";
+      const name = document.createElement("strong"); name.textContent = g.title;
+      const stat = document.createElement("span"); stat.className = "group-stat";
+      head.append(name, stat); li.append(head);
+    }
     const head = document.createElement("div"); head.className = "head";
     const left = document.createElement("span"); left.textContent = `第 ${i + 1} 块 · ${text.length} 字`;
     const tag = document.createElement("span"); tag.className = "tag"; tag.textContent = "等待中";
@@ -228,6 +251,8 @@ function renderChunk(i, r) {
     const t = document.createElement("p"); t.className = "src"; t.textContent = "这一块超过模型长度上限,末尾部分没有被检测。";
     li.append(t);
   }
+  const g = job.groups?.find((x) => i >= x.from && i < x.to);
+  if (g) renderGroup(g);
 }
 
 function renderSummary(final) {
@@ -254,7 +279,8 @@ function renderSummary(final) {
     : `${tot.sents} 个句子都没有出现 AI 信号。${prog}`;
   const secs = (job.ms / 1000).toFixed(1);
   els.sumMeta.textContent = `${job.sourceLabel} · 共 ${tot.chars} 字 · 推理用时 ${secs} 秒 · 句子阈值 ${tokThr.toFixed(3)}`
-    + (truncated ? ` · ${truncated} 块过长,末尾未检测` : "");
+    + (truncated ? ` · ${truncated} 块过长,末尾未检测` : "")
+    + (job.groups ? ` · ${job.groups.length} 条发言分别检测` + (job.skippedPosts ? `,另有 ${job.skippedPosts} 条不足 ${MIN_TEXT_CHARS} 字未检测` : "") : "");
   const pAi = pAiSum / tokens, prop = propSum / tokens;
   els.sumDoc.textContent = `模型的另外两个输出:全文分类分数 ${fmtP(pAi)}(阈值 ${aiThr.toFixed(3)},${pAi >= aiThr ? "判为 AI" : "判为人类"})· 估计 AI 占比 ${Math.round(prop * 100)}%`;
   els.gWeak.setAttribute("stroke-dasharray", `${(100 * flaggedChars) / chars} 100`);
@@ -331,10 +357,9 @@ function onJobMessage(m) {
   } else if (m.type === "error") {
     scoring = false; renderSummary(true);
     if (m.fatal) {
-      const wasGpu = engine?.backend === "webgpu";
+      const next = stepDown();
       resetWorker();
-      if (wasGpu) fallbackBackend = "wasm";
-      finish(`检测中断:${m.message}。推理引擎已重置,再点一次「检测」会重新加载模型${wasGpu ? "(改用 CPU)" : ""}。`, true);
+      finish(`检测中断:${m.message}。推理引擎已重置,再点一次「检测」会重新加载模型${next}。`, true);
     } else finish(`检测中断:${m.message}`, true);
   }
 }
@@ -345,9 +370,23 @@ function finish(text, isError = false) {
   document.body.dataset.state = isError ? "error" : "done";
 }
 
-const SOURCE_LABEL = { selection: "页面选中的文字", weixin: "公众号正文", zhihu: "知乎回答正文", readability: "自动识别的正文", page: "页面全部文字", paste: "粘贴的文本" };
+const SOURCE_LABEL = { thread: "讨论页里的各条发言", selection: "页面选中的文字", weixin: "公众号正文", zhihu: "知乎回答正文", readability: "自动识别的正文", page: "页面全部文字", paste: "粘贴的文本" };
 
-async function analyse({ paragraphs, title, source, tabId, key, auto, url = null, allow: hit = null }, run) {
+// A discussion page comes as sections, one per post. Each is chunked on its own so that no chunk mixes two
+// people's writing; posts under the minimum length are left out, as a whole page would be.
+function chunkSections(sections, target) {
+  const chunks = [], groups = []; let skipped = 0;
+  for (const s of sections) {
+    if (countTextChars(s.paragraphs.join("\n")) < MIN_TEXT_CHARS) { skipped++; continue; }
+    const own = makeChunks(s.paragraphs, target);
+    if (!own.length) continue;
+    groups.push({ title: s.title, from: chunks.length, to: chunks.length + own.length });
+    chunks.push(...own);
+  }
+  return { chunks, groups, skipped };
+}
+
+async function analyse({ paragraphs, sections = null, title, source, tabId, key, auto, url = null, allow: hit = null }, run) {
   if (hit) showAllow(hit, { tabId }); // a reviewed author or site, but this page is newer or undated: say so, then score it
   const chars = countTextChars(paragraphs.join("\n"));
   if (chars < MIN_TEXT_CHARS) {
@@ -355,7 +394,9 @@ async function analyse({ paragraphs, title, source, tabId, key, auto, url = null
     finish(shortTextMessage(chars));
     return;
   }
-  const chunks = makeChunks(paragraphs, Number(els.chunk.value));
+  const grouped = sections ? chunkSections(sections, Number(els.chunk.value)) : null;
+  if (grouped && !grouped.chunks.length) { setBadge(tabId, ""); finish(`这个页面有 ${sections.length} 条发言,每条都不足 ${MIN_TEXT_CHARS} 字,没有检测。`); return; }
+  const chunks = grouped ? grouped.chunks : makeChunks(paragraphs, Number(els.chunk.value));
   const cached = auto && source !== "selection" ? finished.get(key) : null;
   if (cached?.chunks.length === chunks.length && chunks.every((text, i) => text === cached.chunks[i])) {
     cached.hl = new Array(chunks.length);
@@ -378,7 +419,8 @@ async function analyse({ paragraphs, title, source, tabId, key, auto, url = null
   }
   if (REMOTE && !modelReady) { finish(modelBusy ? "模型还在下载,完成后再点一次「检测」。" : "请先下载检测模型(见上方)。", !auto); return; }
   job = { id: ++jobSeq, chunks, results: new Array(chunks.length), hl: new Array(chunks.length), ms: 0, title, source, url: source === "selection" ? null : url,
-    sourceLabel: SOURCE_LABEL[source] ?? source, locatable: tabId != null, tabId, key: source === "selection" ? null : key, lowHan: !BILINGUAL && han / letters < 0.5, otherLatin };
+    sourceLabel: SOURCE_LABEL[source] ?? source, locatable: tabId != null, tabId, key: source === "selection" ? null : key, lowHan: !BILINGUAL && han / letters < 0.5, otherLatin,
+    groups: grouped?.groups ?? null, skippedPosts: grouped?.skipped ?? 0 };
   document.body.dataset.state = "running";
   els.summary.hidden = true; els.sumHl.hidden = true;
   renderPending(chunks);
@@ -438,7 +480,7 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
         ? `这是知乎问题页，已加载 ${result.list} 条回答。检测标签在各回答的作者信息下方靠右显示。`
         : `这是知乎列表页,有 ${result.list} 篇:每篇的结果显示在标题右侧的标记上,不在这里汇总。`;
       finish(scope + (feedOn ? (s ? "" : "如果页面没有显示检测标记，请刷新知乎页面。") : "「知乎卡片自动检测」当前已关闭。")
-        + "要查看某一条的逐句结果，请选中它的正文再点检测。");
+        + "要查看某一条的逐句结果，点它的检测标记可以在页面里高亮，也可以选中正文再点检测。");
       return;
     }
     // A selection is scored as asked: on a page with several answers the URL may name a different one.
@@ -571,7 +613,7 @@ function modelNowReady() {
   const was = modelReady; modelReady = true; modelBusy = false;
   if (mEls.box) mEls.box.hidden = true;
   if (mEls.del) mEls.del.hidden = false;
-  if (!was) { feed?.setEnabled(feedOn); if (document.body.dataset.state !== "running") setStatus("模型已就绪,可以开始检测。"); }
+  if (!was && document.body.dataset.state !== "running") setStatus("模型已就绪,可以开始检测。");
 }
 const MODEL_PROMPT = `首次使用需要下载检测模型:约 ${MODEL.downloadMb} MB,校验后保存在浏览器里。会自动在 Hugging Face 和魔搭之间选较快的一个,中断后可以续传。`;
 // A later version can ship a newer model: only the files that changed are downloaded again.
@@ -590,50 +632,23 @@ if (REMOTE) {
   mEls.stop.addEventListener("click", () => { worker?.postMessage({ type: "stop-loading" }); mEls.stop.hidden = true; mEls.msg.textContent = "正在暂停…"; });
   mEls.del?.addEventListener("click", async () => {
     resetWorker(); await removeAll();
-    modelReady = false; mEls.del.hidden = true; mEls.go.textContent = "下载模型"; feed.setEnabled(false, "先在扩展侧边栏里下载检测模型");
+    modelReady = false; mEls.del.hidden = true; mEls.go.textContent = "下载模型"; toEngine({ t: "model-changed" });
     showModel(MODEL_PROMPT); setStatus("已删除下载的模型。");
   });
   fetch(new URL("./models/model_manifest.json", import.meta.url)).then((r) => r.json()).then(modelStatus).then((st) => {
-    if (st.ready) { modelReady = true; mEls.del.hidden = false; feed.setEnabled(feedOn); }
+    if (st.ready) { modelReady = true; mEls.del.hidden = false; }
     else if (st.update) { mEls.go.textContent = "更新模型"; mEls.del.hidden = false; showModel(updatePrompt(st.bytes)); }
     else showModel(MODEL_PROMPT);
   }).catch(() => showModel(MODEL_PROMPT));
 }
 
 // ---- reviewed allowlist ----
-// The list compiled into this version is used at once. The website's copy, downloaded at most once a day
-// without any page information, replaces it when it is at least as new. Matching happens here, locally.
-const packaged = __ALLOWLIST__;
-let allow = createMatcher(packaged);
-const ALLOW_EVERY = 24 * 3600e3;
-function allowLink(id) { return `${new URL("allowlist/", SITE).href}#${encodeURIComponent(id)}`; }
-const validIndex = (x) => x && x.format === 1 && Array.isArray(x.entries) ? x : null;
-const newer = (a, b) => (!a ? b : !b ? a : (a.updated ?? "") >= (b.updated ?? "") ? a : b);
-async function loadAllowlist() {
-  let saved = null;
-  try { saved = JSON.parse(localStorage.getItem("allowlist") ?? "null"); } catch { /* storage unavailable */ }
-  allow = createMatcher(newer(validIndex(saved?.index), packaged));
-  if (__TEST__ || Date.now() - (saved?.checkedAt ?? 0) < ALLOW_EVERY) return;
-  let index = validIndex(saved?.index);
-  try {
-    const res = await fetch(new URL("allowlist.json", SITE), { cache: "no-cache", credentials: "omit", referrerPolicy: "no-referrer" });
-    if (res.ok) index = validIndex(await res.json()) ?? index;
-  } catch { /* offline or the site is not published yet: keep what we have */ }
-  try { localStorage.setItem("allowlist", JSON.stringify({ checkedAt: Date.now(), index })); } catch { /* storage unavailable */ }
-  allow = createMatcher(newer(index, packaged));
-}
-loadAllowlist();
+let allow = getAllow();
+loadAllowlist().then((m) => { allow = m; });
 
 // ---- zhihu list badges ----
 let feedOn = true; try { feedOn = localStorage.getItem("feed") !== "0"; } catch { /* storage unavailable */ }
 if (els.feed) els.feed.checked = feedOn;
-// Loading the model for the badges alone is announced in the status line unless a page run owns it.
-async function workerForFeed() {
-  const note = "正在为知乎列表加载模型…";
-  const idle = !engine && !els.status.textContent && document.body.dataset.state !== "running";
-  if (idle) setStatus(note);
-  try { await startWorker(); } finally { if (els.status.textContent === note) setStatus(""); }
-}
 // Per-tab counts reported by the list pages, shown under the option so it is visible whether full texts were read.
 const feedStats = new Map();
 function renderFeedStats() {
@@ -646,11 +661,32 @@ function renderFeedStats() {
   el.textContent = `知乎列表:页面上 ${tot.cards} 篇,已读取 ${tot.read} 篇(全文 ${tot.full},只有摘要 ${tot.excerpt}),已检测 ${tot.done}${tot.verified ? `,已核验 ${tot.verified}` : ""},排队 ${tot.wait},跳过 ${tot.skip}${tot.error ? `,出错 ${tot.error}` : ""}`
     + (src.size ? ` · 文字来源:${[...src].map(([k, v]) => `${k} ${v}`).join("、")}` : "");
 }
-const feed = initFeed({ bilingual: BILINGUAL, onStats: (tabId, s) => { if (s) feedStats.set(tabId, s); else feedStats.delete(tabId); renderFeedStats(); }, ensureWorker: workerForFeed, postToWorker: (m) => worker?.postMessage(m), chunkStats, thresholds: () => ({ ai: aiThr, token: tokThr, strong: STRONG }), isEnabled: () => feedOn && modelReady, disabledTip: () => (feedOn && !modelReady ? "先在扩展侧边栏里下载检测模型" : null), allowlist: () => allow, allowLink });
+// The badges are scored in the background page; this panel only holds the switches and shows the counts.
+let feedBg = true; try { feedBg = localStorage.getItem("feed-bg") !== "0"; } catch { /* storage unavailable */ }
+if (els.feedBg) { els.feedBg.checked = feedBg; els.feedBg.disabled = !feedOn; }
 els.feed?.addEventListener("change", () => {
   feedOn = els.feed.checked;
+  if (els.feedBg) els.feedBg.disabled = !feedOn;
   try { localStorage.setItem("feed", feedOn ? "1" : "0"); } catch { /* storage unavailable */ }
-  feed.setEnabled(feedOn && modelReady, feedOn && !modelReady ? "先在扩展侧边栏里下载检测模型" : null);
+  toEngine({ t: "settings" });
+});
+els.feedBg?.addEventListener("change", () => {
+  feedBg = els.feedBg.checked;
+  try { localStorage.setItem("feed-bg", feedBg ? "1" : "0"); } catch { /* storage unavailable */ }
+  toEngine({ t: "settings" });
+});
+const onFeedStats = ({ tabId, stats }) => { if (stats) feedStats.set(tabId, stats); else feedStats.delete(tabId); renderFeedStats(); };
+// The model may already be in memory for the badges, or get loaded by another window: show that here too.
+const attachIfLoaded = ({ phase }) => { if (phase === "ready" && !ready && !modelBusy) startWorker().catch(() => {}); };
+openEngine({
+  hello: (m) => { for (const [tabId, stats] of m.stats ?? []) feedStats.set(tabId, stats); renderFeedStats(); attachIfLoaded(m); },
+  stats: onFeedStats, phase: attachIfLoaded,
+});
+// The welcome page's button: start the first download without a second click.
+ext.runtime?.onMessage?.addListener((m, _sender, respond) => {
+  if (m?.type !== "start-download") return;
+  if (REMOTE && !modelReady && !modelBusy) downloadModel();
+  respond(true);
 });
 
 // Test hook: lets an automated test read results without scraping the DOM.

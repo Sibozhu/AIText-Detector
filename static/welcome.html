@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>人乎 · 开始使用</title>
+<style>
+  :root { color-scheme: light dark; --fg: #14213d; --muted: #5b6577; --bg: #f6f8fc; --card: #fff; --line: #dfe4ee; --brand: #1d4f9c; }
+  @media (prefers-color-scheme: dark) { :root { --fg: #e7ebf3; --muted: #9aa5b8; --bg: #14171c; --card: #1c2027; --line: #2c323c; --brand: #8fb4f0; } }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.7 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
+  main { max-width: 640px; margin: 0 auto; padding: 56px 20px 80px; }
+  .brand { display: flex; align-items: center; gap: 12px; font-weight: 700; font-size: 20px; }
+  .brand img { width: 40px; height: 40px; }
+  h1 { font-size: 30px; line-height: 1.3; margin: 36px 0 8px; }
+  .lead { color: var(--muted); margin: 0 0 28px; }
+  ol { list-style: none; padding: 0; margin: 0; counter-reset: step; }
+  li { counter-increment: step; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px 18px 60px; margin: 0 0 12px; position: relative; }
+  li::before { content: counter(step); position: absolute; left: 20px; top: 18px; width: 26px; height: 26px; border-radius: 50%; background: var(--brand); color: var(--card); font-weight: 700; font-size: 14px; display: grid; place-items: center; }
+  li h2 { font-size: 17px; margin: 0 0 4px; }
+  li p { margin: 0; color: var(--muted); font-size: 15px; }
+  button { margin-top: 12px; font: inherit; font-weight: 600; padding: 9px 18px; border-radius: 8px; border: 0; background: var(--brand); color: var(--card); cursor: pointer; }
+  button:disabled { opacity: .55; cursor: default; }
+  #note { margin-top: 10px; }
+  a { color: var(--brand); }
+  .fine { color: var(--muted); font-size: 14px; margin-top: 24px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="brand"><img src="icons/icon128.png" alt=""> 人乎</div>
+  <h1>还差一步:下载检测模型</h1>
+  <p class="lead">检测在你的浏览器里完成,文字不会上传。所以模型要先下载到本机,只需一次。</p>
+  <ol>
+    <li>
+      <h2>下载模型(<span id="size">约 653 MB</span>)</h2>
+      <p>会自动在 Hugging Face 和魔搭之间选较快的一个,中断后可以续传。</p>
+      <button id="start">打开侧边栏并下载</button>
+      <p id="note" role="status" aria-live="polite"></p>
+    </li>
+    <li id="next" hidden>
+      <h2>打开知乎试试</h2>
+      <p>模型就绪后,<a href="https://www.zhihu.com/" target="_blank" rel="noopener">知乎</a>的回答和文章旁会出现检测标记,不用一直开着侧边栏。点已检测的标记,可以在那一条里高亮有 AI 信号的句子。</p>
+    </li>
+    <li>
+      <h2>其他网页</h2>
+      <p>在任意文章页点工具栏里的「人乎」图标,再点「检测当前页面」。也可以先选中一段文字,或把文字粘贴进侧边栏。</p>
+    </li>
+  </ol>
+  <p class="fine">检测可能误报或漏报,结果只供阅读参考,请不要当作指控任何人的依据。</p>
+</main>
+<script type="module" src="welcome.js"></script>
+</body>
+</html>

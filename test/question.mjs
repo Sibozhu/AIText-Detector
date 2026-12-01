@@ -2,7 +2,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import puppeteer from "puppeteer";
+import { questionRoute } from "../src/zhihu_cards.js";
 import { answerHtml, answerParagraphs, answers, questionHtml, questionUrl } from "./question-fixture.mjs";
+
+// Every listing of a question's answers is a question page, whatever its sort order.
+for (const [path, want] of [["/question/529098791", "question"], ["/question/529098791/", "question"], ["/question/529098791/answers/updated", "question"],
+  ["/question/529098791/answer/123", "answer"], ["/question/529098791/answer/123/", "answer"], ["/people/someone/answers", null], ["/", null]]) {
+  assert.equal(questionRoute(path), want, path);
+}
 
 const bundle = (name) => readFileSync(new URL(`../dist/${name}`, import.meta.url), "utf8");
 const later = { ...answers[1], id: 204, name: "稍后加载" };
@@ -41,7 +48,7 @@ try {
   assert.deepEqual(verified, { state: "verified", text: "已核验", tip: "这篇内容已人工核验为人写\n核验名单:https://site/allowlist/#x", bar: "none", mark: '"✓"' });
   const noted = await page.$eval('[name="201"] .zhai-badge', (b) => ({ state: b.dataset.state, allow: b.dataset.allow, tip: b.title, mark: getComputedStyle(b.querySelector(".zhai-num"), "::after").content }));
   assert.equal(noted.state, "done"); assert.equal(noted.allow, "noted"); assert.equal(noted.mark, '"✓"');
-  assert.match(noted.tip, /有 AI 信号不等于确定是 AI 写的。\n作者已人工核验,但这篇较新$/);
+  assert.match(noted.tip, /有 AI 信号不等于确定是 AI 写的。\n作者已人工核验,但这篇较新\n点击:在这一条里高亮有 AI 信号的句子。$/);
   assert.deepEqual(await page.evaluate(() => window.fixtureScores.map((m) => m.meta)),
     [{ author: "writer-201", published: "2021-03-01T10:00:00.000Z" }, { author: "writer-202", published: "2021-03-02T10:00:00.000Z" }]);
   const first = await page.evaluate(() => Object.fromEntries(window.fixtureScores.map((m) => [m.key, m.paragraphs.join("\n")])));

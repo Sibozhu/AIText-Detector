@@ -38,8 +38,8 @@
 ### Chrome 扩展
 
 1. 用 Chrome 121 或更新版本打开[商店页面](https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio)，点**添加至 Chrome**，确认安装。
-2. 在 Chrome 工具栏的扩展程序菜单打开**人乎**，进入侧边栏并点**下载模型**。
-3. 准备好后，可以检测当前页面、选区或粘贴文字。刷知乎时保持侧边栏打开，并启用**知乎卡片自动检测**。
+2. 安装后会打开一个引导页，点**打开侧边栏并下载**。也可以在 Chrome 工具栏的扩展程序菜单打开**人乎**，在侧边栏里点**下载模型**。
+3. 准备好后，可以检测当前页面、选区或粘贴文字。刷知乎时不用开着侧边栏，回答旁会自动出现检测标记。
 
 商店版由 Chrome 自动更新。[Chrome 完整指南](https://sibozhu.github.io/ZhiHuman/install/chrome/) · [手动安装 ZIP](https://sibozhu.github.io/ZhiHuman/install/chrome/#manual-install)
 
@@ -65,9 +65,17 @@
 
 [DSH Web 完整指南与安装包](https://sibozhu.github.io/ZhiHuman/install/dsh/)
 
+## 在讨论页使用
+
+在 OpenReview 的论文页点**检测当前页面**，扩展会把投稿正文、每份 review、每条回复和 AC 评论分开检测，侧边栏按发言各自汇总，网页里的高亮覆盖整个讨论区。不足 200 字的发言不检测。
+
 ## 在知乎使用
 
 Chrome 扩展和油猴都按回答逐条标记。首页和搜索结果的标签位于标题右侧，窄卡片会自动换行。问题页的标签在各回答的作者区下方靠右显示。继续滚动时，新加载的回答会逐条进入检测队列。
+
+点已检测的标记，会在那一条回答里高亮有 AI 信号的句子，再点一次取消。折叠的回答要先展开才看得到高亮。长回答的标记只看开头约 2400 字，点击后会多检测一段（最多约 12000 字）。
+
+Chrome 扩展的模型在后台运行，关掉侧边栏也会继续标记。十分钟没有检测就释放模型占用的内存。不想在后台检测，可以在侧边栏关闭**侧边栏关闭时也检测**。
 
 模型至少需要 **200 字**，只计文字和数字。较短的内容显示「字数不足」。如果折叠卡片只提供了摘要，悬停可查看检测范围，展开后会按可读取的全文重新检查。浏览长回答时，标记会注明检测覆盖的开头范围。
 
@@ -102,7 +110,7 @@ npm test
 
 ### Firefox
 
-Firefox 没有 Chrome 的 side panel API，侧边栏改用 `sidebar_action` 提供，后台由事件页而不是 service worker 承担。`npm run build:firefox` 生成 `dist-firefox/`，需要 Firefox 128 或更新版本（知乎页面的辅助脚本用了 `world: "MAIN"` 的 content script）。在 `about:debugging#/runtime/this-firefox` 点**临时载入附加组件**，选 `dist-firefox/manifest.json`。重载或重启后在同一个入口重新载入即可，已下载的模型会保留。Firefox 的扩展页面拿不到 cross-origin isolation，推理固定以单线程 WASM 运行，比 Chrome 上的 GPU 路径慢；WebGPU 能否启用取决于 Firefox 版本和平台。Chrome 的 `dist/` 和商店包不受影响。
+Firefox 没有 Chrome 的 side panel API，侧边栏改用 `sidebar_action` 提供，后台由事件页而不是 service worker 承担。`npm run build:firefox` 生成 `dist-firefox/`，需要 Firefox 128 或更新版本（知乎页面的辅助脚本用了 `world: "MAIN"` 的 content script）。在 `about:debugging#/runtime/this-firefox` 点**临时载入附加组件**，选 `dist-firefox/manifest.json`。重载或重启后在同一个入口重新载入即可，已下载的模型会保留。Firefox 的扩展页面拿不到 cross-origin isolation，推理固定以单线程 WASM 运行，比 Chrome 上的 GPU 路径慢；WebGPU 能否启用取决于 Firefox 版本和平台。在 Firefox 上，检测模型运行在扩展的后台页面里；点知乎上的「下载模型」或「未检测」标记不能直接打开侧边栏，需要点工具栏里的人乎图标。Chrome 的 `dist/` 和商店包不受影响。
 
 `npm run build` 生成可加载的 `dist/`，白名单 `allowlist/entries/` 会编进侧边栏。`npm run site` 在 `_site/` 生成预览。网站从 `main` 的 `docs/` 发布。更新网站或白名单时，维护者运行 `npm run site:docs` 并将生成的文件纳入 PR，合并后 GitHub Pages 会发布。`npm test` 检查白名单的格式与匹配，在 Chrome 中验证问题页逐条检测和滚动加载，并运行哈希与数值转换测试。维护者可运行 `python3 scripts/package.py`，把正式构建打包为 GitHub 发行用的 `release/zhihuman-chrome.zip` 和 Chrome 商店用的 `release/zhihuman-chrome-web-store.zip`。`npm run store:check` 查询商店当前版本并检查商店包能否提交，`npm run store:submit -- --confirm` 上传并送审，凭据的放法见 `scripts/publish-store.mjs` 开头。
 

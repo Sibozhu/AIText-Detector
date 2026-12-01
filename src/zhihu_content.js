@@ -1,11 +1,18 @@
 import { startZhihuFeed } from "./zhihu_feed.js";
 import { ext } from "./ext.js";
 
+// The model runs in the extension's background page. It is started on demand and closes when unused,
+// so the content script asks for it before connecting.
+const alive = () => Boolean(ext.runtime?.id);
 const reconnect = startZhihuFeed(() => {
-  if (!ext.runtime?.id) return null;
+  if (!alive()) return null;
   const port = ext.runtime.connect({ name: "zhihu-feed" });
   port.onDisconnect.addListener(() => { void ext.runtime.lastError; });
   return port;
+}, {
+  wake: () => (alive() ? ext.runtime.sendMessage({ type: "wake" }) : Promise.reject(new Error("extension reloaded"))),
+  // Runs inside the reader's click, which is what lets the background open the side panel.
+  openPanel: () => (alive() ? ext.runtime.sendMessage({ type: "open-panel" }).catch(() => false) : Promise.resolve(false)),
 });
 ext.runtime.onMessage.addListener((m) => {
   if (m?.type === "zhihu-feed-panel-ready") reconnect();

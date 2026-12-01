@@ -10,7 +10,7 @@ export const GECKO_ID = "zhihuman@sibozhu.github.io";
 export const GECKO_MIN_VERSION = "128.0";
 
 const CHROME_ONLY_KEYS = ["minimum_chrome_version", "cross_origin_embedder_policy", "cross_origin_opener_policy", "side_panel"];
-const CHROME_ONLY_PERMISSIONS = new Set(["sidePanel"]);
+const CHROME_ONLY_PERMISSIONS = new Set(["sidePanel", "offscreen"]);
 
 export function toFirefoxManifest(chromeManifest) {
   const source = structuredClone(chromeManifest);
@@ -24,7 +24,7 @@ export function toFirefoxManifest(chromeManifest) {
     mf[key] = value;
   }
   mf.permissions = (source.permissions ?? []).filter((p) => !CHROME_ONLY_PERMISSIONS.has(p));
-  // Same script, loaded as a document: Firefox has no extension service worker.
+  // Loaded as a document: Firefox has no extension service worker. The model host is bundled into it.
   mf.background = { scripts: ["background.js"] };
   mf.sidebar_action = {
     default_panel: panel,

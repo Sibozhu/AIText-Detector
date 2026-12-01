@@ -153,149 +153,6 @@ function shortTextMessage(count) {
   return `${SHORT_TEXT_LABEL}\uFF08\u5F53\u524D ${count} \u5B57\uFF0C\u81F3\u5C11\u9700\u8981 ${MIN_TEXT_CHARS} \u5B57\uFF09\u3002`;
 }
 
-// src/feed.js
-var CHUNK = 800;
-var CACHE_MAX = 500;
-var SOME_PCT = 10;
-var allowKey = (key) => {
-  const m = /^(answer|article):(\d+)$/.exec(key);
-  return m ? `zhihu-${m[1]}:${m[2]}` : null;
-};
-function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds: thresholds2, isEnabled, onStats, bilingual, disabledTip, allowlist: allowlist2, allowLink }) {
-  const ports = /* @__PURE__ */ new Set();
-  const queue = [];
-  const cache = /* @__PURE__ */ new Map();
-  let current = null, seq2 = 0;
-  function summarise(results2) {
-    const tot = { chars: 0, weakChars: 0, strongChars: 0, sents: 0, flagged: 0, strong: 0 };
-    let tokens = 0, pAiSum = 0;
-    for (const r of results2) {
-      const st = chunkStats(r);
-      for (const k of Object.keys(tot)) tot[k] += st[k];
-      tokens += r.bodyTokens;
-      pAiSum += r.pAi * r.bodyTokens;
-    }
-    const { ai } = thresholds2();
-    const pAi = pAiSum / Math.max(1, tokens), pct = Math.round(100 * (tot.weakChars + tot.strongChars) / Math.max(1, tot.chars));
-    return { ...tot, pct, pAi, aiThr: ai, level: pAi >= ai ? "ai" : pct >= SOME_PCT ? "some" : "clear" };
-  }
-  const send = (port, m) => {
-    try {
-      port.postMessage(m);
-    } catch {
-    }
-  };
-  async function next() {
-    if (current || !queue.length) return;
-    if (!isEnabled()) {
-      for (const q of queue.splice(0)) send(q.port, { type: "hold", key: q.key });
-      return;
-    }
-    const item = queue.shift();
-    if (!ports.has(item.port)) return next();
-    current = { ...item, id: `feed:${++seq2}`, results: [] };
-    try {
-      await ensureWorker();
-    } catch (e) {
-      send(item.port, { type: "error", key: item.key, message: `\u6A21\u578B\u52A0\u8F7D\u5931\u8D25:${e.message}` });
-      current = null;
-      return next();
-    }
-    if (!current) return;
-    send(item.port, { type: "running", key: item.key });
-    postToWorker({ type: "score", job: current.id, chunks: current.chunks });
-  }
-  function onWorkerMessage2(m) {
-    if (typeof m.job !== "string" || !m.job.startsWith("feed:")) return false;
-    if (!current || m.job !== current.id) return true;
-    if (m.type === "chunk") current.results[m.index] = m.result;
-    else {
-      const c = current;
-      current = null;
-      if (m.type === "done") {
-        const result = summarise(c.results.filter(Boolean));
-        cache.set(c.cacheKey, result);
-        while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
-        send(c.port, { type: "result", key: c.key, result });
-      } else if (m.type === "error") send(c.port, { type: "error", key: c.key, message: m.message });
-      next();
-    }
-    return true;
-  }
-  function onWorkerReset() {
-    if (current) {
-      send(current.port, { type: "error", key: current.key, message: "\u63A8\u7406\u7EBF\u7A0B\u5DF2\u91CD\u7F6E" });
-      current = null;
-    }
-    next();
-  }
-  function setEnabled(on, tip = null) {
-    for (const p of ports) send(p, { type: "enabled", enabled: on, tip });
-    if (!on) queue.length = 0;
-    else next();
-  }
-  function attachPort(port) {
-    if (port.name !== "zhihu-feed") return;
-    ports.add(port);
-    send(port, { type: "hello", enabled: isEnabled(), tip: disabledTip?.() ?? null });
-    port.onMessage.addListener((m) => {
-      if (m?.type === "stats" && m.stats) {
-        onStats?.(port.sender?.tab?.id, m.stats);
-        return;
-      }
-      if (m?.type !== "score" || typeof m.key !== "string" || !Array.isArray(m.paragraphs)) return;
-      if (!isEnabled()) {
-        send(port, { type: "hold", key: m.key });
-        return;
-      }
-      const meta = m.meta && typeof m.meta === "object" ? m.meta : {};
-      const hit = allowlist2?.()?.match({ key: allowKey(m.key), author: typeof meta.author === "string" ? meta.author : null, published: meta.published ?? null });
-      if (hit) send(port, { type: "allow", key: m.key, mode: hit.mode, text: describeMatch(hit), link: allowLink?.(hit.entry.id) ?? "" });
-      if (hit?.mode === "verified") return;
-      const paragraphs = m.paragraphs.map(String);
-      const chars = countTextChars(paragraphs.join("\n"));
-      if (chars < MIN_TEXT_CHARS) {
-        send(port, { type: "skip", key: m.key, label: SHORT_TEXT_LABEL, tip: shortTextMessage(chars) });
-        return;
-      }
-      const chunks = makeChunks(paragraphs, CHUNK);
-      const cacheKey = `${m.key}|${chunks.join("").length}`;
-      if (cache.has(cacheKey)) {
-        send(port, { type: "result", key: m.key, result: cache.get(cacheKey) });
-        return;
-      }
-      if (!bilingual) {
-        const joined = chunks.join(""), han = (joined.match(new RegExp("\\p{Script=Han}", "gu")) ?? []).length, letters = (joined.match(/[\p{L}\p{N}]/gu) ?? []).length || 1;
-        if (han / letters < 0.1) {
-          send(port, { type: "skip", key: m.key, label: "\u975E\u4E2D\u6587", tip: "\u8FD9\u6BB5\u6587\u5B57\u57FA\u672C\u4E0D\u662F\u4E2D\u6587,\u5F53\u524D\u6A21\u578B\u53EA\u9002\u7528\u4E8E\u4E2D\u6587,\u6CA1\u6709\u68C0\u6D4B\u3002" });
-          return;
-        }
-      }
-      if (!chunks.length) {
-        send(port, { type: "error", key: m.key, message: "\u6CA1\u6709\u53EF\u68C0\u6D4B\u7684\u6587\u5B57" });
-        return;
-      }
-      queue.push({ port, key: m.key, chunks, cacheKey });
-      next();
-    });
-    port.onDisconnect.addListener(() => {
-      ports.delete(port);
-      onStats?.(port.sender?.tab?.id, null);
-      for (let i = queue.length - 1; i >= 0; i--) if (queue[i].port === port) queue.splice(i, 1);
-    });
-  }
-  const extension = globalThis.chrome;
-  extension?.runtime?.onConnect?.addListener(attachPort);
-  extension?.tabs?.query({ url: "https://www.zhihu.com/*" }).then((tabs) => {
-    for (const tab of tabs) extension.tabs.sendMessage(tab.id, { type: "zhihu-feed-panel-ready" }).catch(() => {
-    });
-  }).catch(() => {
-  });
-  return { attachPort, onWorkerMessage: onWorkerMessage2, onWorkerReset, setEnabled, get pending() {
-    return queue.length + (current ? 1 : 0);
-  } };
-}
-
 // src/score_summary.js
 function sentenceLevel(mean, token, strong) {
   return mean == null ? "none" : mean >= strong ? "strong" : mean >= token ? "weak" : "below";
@@ -321,6 +178,166 @@ function summarizeChunk(result, token, strong) {
   return stats;
 }
 
+// src/feed.js
+var CHUNK = 800;
+var CACHE_MAX = 500;
+var SOME_PCT = 10;
+var allowKey = (key) => {
+  const m = /^(answer|article):(\d+)$/.exec(key);
+  return m ? `zhihu-${m[1]}:${m[2]}` : null;
+};
+function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds: thresholds2, isEnabled, onStats, bilingual, disabledTip, disabledReason, allowlist: allowlist2, allowLink, onActivity }) {
+  const ports = /* @__PURE__ */ new Set();
+  const queue = [];
+  const cache = /* @__PURE__ */ new Map();
+  let current = null, seq2 = 0;
+  function summarise(results2) {
+    const tot = { chars: 0, weakChars: 0, strongChars: 0, sents: 0, flagged: 0, strong: 0 };
+    let tokens = 0, pAiSum = 0;
+    for (const r of results2) {
+      const st = chunkStats(r);
+      for (const k of Object.keys(tot)) tot[k] += st[k];
+      tokens += r.bodyTokens;
+      pAiSum += r.pAi * r.bodyTokens;
+    }
+    const { ai } = thresholds2();
+    const pAi = pAiSum / Math.max(1, tokens), pct = Math.round(100 * (tot.weakChars + tot.strongChars) / Math.max(1, tot.chars));
+    return { ...tot, pct, pAi, aiThr: ai, level: pAi >= ai ? "ai" : pct >= SOME_PCT ? "some" : "clear" };
+  }
+  function flaggedOf(chunks, results2) {
+    const { token, strong } = thresholds2(), out = [];
+    results2.forEach((r, i) => {
+      for (const x of r?.sentences ?? []) {
+        const level = sentenceLevel(x.mean, token, strong);
+        if (level === "weak" || level === "strong") out.push({ text: chunks[i].slice(x.s, x.e), level });
+      }
+    });
+    return out;
+  }
+  const hello = () => ({ enabled: isEnabled(), tip: disabledTip?.() ?? null, reason: disabledReason?.() ?? null });
+  const send = (port, m) => {
+    try {
+      port.postMessage(m);
+    } catch {
+    }
+  };
+  async function next() {
+    if (current || !queue.length) return;
+    if (!isEnabled()) {
+      for (const q of queue.splice(0)) send(q.port, { type: "hold", key: q.key });
+      return;
+    }
+    onActivity?.();
+    const item = queue.shift();
+    if (!ports.has(item.port)) return next();
+    current = { ...item, id: `feed:${++seq2}`, results: [] };
+    try {
+      await ensureWorker();
+    } catch (e) {
+      send(item.port, { type: "error", key: item.key, message: `\u6A21\u578B\u52A0\u8F7D\u5931\u8D25:${e.message}` });
+      current = null;
+      return next();
+    }
+    if (!current) return;
+    send(item.port, { type: "running", key: item.key });
+    postToWorker({ type: "score", job: current.id, chunks: current.chunks });
+  }
+  function onWorkerMessage2(m) {
+    if (typeof m.job !== "string" || !m.job.startsWith("feed:")) return false;
+    if (!current || m.job !== current.id) return true;
+    if (m.type === "chunk") current.results[m.index] = m.result;
+    else {
+      const c = current;
+      current = null;
+      if (m.type === "done") {
+        const entry = { result: summarise(c.results.filter(Boolean)), flagged: flaggedOf(c.chunks, c.results) };
+        cache.set(c.cacheKey, entry);
+        while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
+        send(c.port, c.detail ? { type: "detail", key: c.key, ...entry } : { type: "result", key: c.key, result: entry.result });
+      } else if (m.type === "error") send(c.port, { type: "error", key: c.key, message: m.message });
+      next();
+    }
+    return true;
+  }
+  function onWorkerReset() {
+    if (current) {
+      send(current.port, { type: "error", key: current.key, message: "\u63A8\u7406\u7EBF\u7A0B\u5DF2\u91CD\u7F6E" });
+      current = null;
+    }
+    next();
+  }
+  function setEnabled(on = isEnabled(), tip = disabledTip?.() ?? null, reason = disabledReason?.() ?? null) {
+    for (const p of ports) send(p, { type: "enabled", enabled: on, tip, reason });
+    if (!on) queue.length = 0;
+    else next();
+  }
+  function attachPort(port) {
+    if (port.name !== "zhihu-feed") return;
+    ports.add(port);
+    send(port, { type: "hello", ...hello() });
+    port.onMessage.addListener((m) => {
+      if (m?.type === "stats" && m.stats) {
+        onStats?.(port.sender?.tab?.id, m.stats);
+        return;
+      }
+      if (m?.type !== "score" && m?.type !== "detail" || typeof m.key !== "string" || !Array.isArray(m.paragraphs)) return;
+      const detail = m.type === "detail";
+      if (!isEnabled()) {
+        send(port, { type: "hold", key: m.key });
+        return;
+      }
+      const meta = m.meta && typeof m.meta === "object" ? m.meta : {};
+      const hit = allowlist2?.()?.match({ key: allowKey(m.key), author: typeof meta.author === "string" ? meta.author : null, published: meta.published ?? null });
+      if (hit) send(port, { type: "allow", key: m.key, mode: hit.mode, text: describeMatch(hit), link: allowLink?.(hit.entry.id) ?? "" });
+      if (hit?.mode === "verified") return;
+      const paragraphs = m.paragraphs.map(String);
+      const chars = countTextChars(paragraphs.join("\n"));
+      if (chars < MIN_TEXT_CHARS) {
+        send(port, { type: "skip", key: m.key, label: SHORT_TEXT_LABEL, tip: shortTextMessage(chars) });
+        return;
+      }
+      const chunks = makeChunks(paragraphs, CHUNK);
+      const cacheKey = `${m.key}|${chunks.join("").length}`;
+      if (cache.has(cacheKey)) {
+        const hit2 = cache.get(cacheKey);
+        send(port, detail ? { type: "detail", key: m.key, ...hit2 } : { type: "result", key: m.key, result: hit2.result });
+        return;
+      }
+      if (!bilingual) {
+        const joined = chunks.join(""), han = (joined.match(new RegExp("\\p{Script=Han}", "gu")) ?? []).length, letters = (joined.match(/[\p{L}\p{N}]/gu) ?? []).length || 1;
+        if (han / letters < 0.1) {
+          send(port, { type: "skip", key: m.key, label: "\u975E\u4E2D\u6587", tip: "\u8FD9\u6BB5\u6587\u5B57\u57FA\u672C\u4E0D\u662F\u4E2D\u6587,\u5F53\u524D\u6A21\u578B\u53EA\u9002\u7528\u4E8E\u4E2D\u6587,\u6CA1\u6709\u68C0\u6D4B\u3002" });
+          return;
+        }
+      }
+      if (!chunks.length) {
+        send(port, { type: "error", key: m.key, message: "\u6CA1\u6709\u53EF\u68C0\u6D4B\u7684\u6587\u5B57" });
+        return;
+      }
+      if (detail) queue.unshift({ port, key: m.key, chunks, cacheKey, detail });
+      else queue.push({ port, key: m.key, chunks, cacheKey });
+      next();
+    });
+    port.onDisconnect.addListener(() => {
+      ports.delete(port);
+      onStats?.(port.sender?.tab?.id, null);
+      for (let i = queue.length - 1; i >= 0; i--) if (queue[i].port === port) queue.splice(i, 1);
+    });
+  }
+  const extension = globalThis.chrome;
+  extension?.runtime?.onConnect?.addListener(attachPort);
+  extension?.tabs?.query({ url: "https://www.zhihu.com/*" }).then((tabs) => {
+    for (const tab of tabs) extension.tabs.sendMessage(tab.id, { type: "zhihu-feed-panel-ready" }).catch(() => {
+    });
+  }).catch(() => {
+  });
+  return { attachPort, onWorkerMessage: onWorkerMessage2, onWorkerReset, setEnabled, get pending() {
+    return queue.length + (current ? 1 : 0);
+  }, get ports() {
+    return ports.size;
+  } };
+}
+
 // integrations/detector/detector.js
 var ZHIHU = "https://www.zhihu.com";
 var zhihu = new URLSearchParams(location.search).get("mode") === "zhihu";
@@ -343,6 +360,7 @@ form.hidden = zhihu;
 var feed = initFeed({
   isEnabled: () => Boolean(thresholds),
   disabledTip: () => thresholds ? null : "\u70B9\u300C\u4EBA\u4E4E\u300D\u51C6\u5907\u68C0\u6D4B\u6A21\u578B",
+  disabledReason: () => thresholds ? null : "model",
   bilingual: true,
   ensureWorker: async () => {
     if (!thresholds) throw new Error("\u8BF7\u5148\u51C6\u5907\u68C0\u6D4B\u6A21\u578B");
