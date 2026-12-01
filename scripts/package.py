@@ -15,7 +15,7 @@ if manifest["version"] != package["version"]:
 if "<all_urls>" in manifest["host_permissions"] or "<all_urls>" not in manifest.get("optional_host_permissions", []):
     raise SystemExit("Run npm run build without test permissions before packaging.")
 
-model_assets = {"encoder_graph.onnx", "inference_config.json", "model_manifest.json", "self_check.json"}
+model_assets = {"encoder_graph.onnx", "encoder_graph_fp16.onnx", "inference_config.json", "model_manifest.json", "self_check.json"}
 if {file.name for file in (dist / "models").iterdir()} != model_assets:
     raise SystemExit("The release must use the default model with weights downloaded on first use.")
 

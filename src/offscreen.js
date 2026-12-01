@@ -38,6 +38,17 @@ function reset(message, except = null) {
   feed.onWorkerReset();
 }
 
+// After a backend failure at run time: first leave the float16 graph, then leave the GPU.
+let noHalf = false;
+function stepDown() {
+  const info = readyMsg?.info;
+  if (info?.backend !== "webgpu") return;
+  if (info.half) noHalf = true; else fallback = "wasm";
+}
+// An offscreen page has no chrome.runtime.getManifest: the version is compiled in.
+const HALF_REFUSED = "half-refused", VERSION = __VERSION__;
+const halfRefused = () => { try { return localStorage.getItem(HALF_REFUSED) === VERSION; } catch { return false; } };
+
 function start(params) {
   gen++; initParams = params; readyMsg = null; lastStatus = null;
   const w = worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
@@ -46,13 +57,15 @@ function start(params) {
   w.addEventListener("message", (ev) => { if (w === worker) onWorker(ev.data); });
   w.addEventListener("error", (e) => { if (w === worker) reset(e?.message || "推理线程异常退出"); });
   setPhase("init");
-  w.postMessage({ type: "init", ...params, forceBackend: fallback ?? params.forceBackend ?? null });
+  w.postMessage({ type: "init", ...params, forceBackend: fallback ?? params.forceBackend ?? null, noHalf: noHalf || params.noHalf === true || halfRefused() });
 }
 
 function onWorker(m) {
   touch();
   if (m.type === "status") { lastStatus = m; broadcast({ t: "w", gen, m }); return; }
   if (m.type === "ready") {
+    // The float16 graph did not pass on this GPU: do not build it again on every load of this version.
+    if (m.info?.backend === "webgpu" && !m.info.half && /float16/.test(m.info.note ?? "")) { try { localStorage.setItem(HALF_REFUSED, VERSION); } catch { /* ignore */ } }
     readyMsg = m; thresholds = { ai: m.aiThreshold, token: m.tokenThreshold, strong: m.strongThreshold }; modelOk = true;
     broadcast({ t: "w", gen, m }); setPhase("ready");
     settle?.resolve(); settle = null;
@@ -70,13 +83,13 @@ function onWorker(m) {
   }
   if (feed.onWorkerMessage(m)) {
     // A badge job hit a backend failure: reload the model, on the CPU if the GPU was in use.
-    if (m.type === "error" && m.fatal) { if (readyMsg?.info?.backend === "webgpu") fallback = "wasm"; reset("推理后端出错,已重新加载"); }
+    if (m.type === "error" && m.fatal) { stepDown(); reset("推理后端出错,已重新加载"); }
     return;
   }
   const owner = jobs.get(m.job);
   if (!owner) return;
   if (m.type !== "chunk") jobs.delete(m.job);
-  if (m.type === "error" && m.fatal && readyMsg?.info?.backend === "webgpu") fallback = "wasm";
+  if (m.type === "error" && m.fatal) stepDown();
   tell(owner.port, { t: "w", gen, m: { ...m, job: owner.job } });
 }
 
