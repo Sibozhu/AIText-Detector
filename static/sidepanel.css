@@ -76,3 +76,10 @@ footer ul { margin: 6px 0 0; padding-left: 18px; font-size: 12px; color: var(--m
 #model-box p { margin: 0 0 8px; font-size: 13px; }
 #model-box progress { width: 100%; margin: 0 0 8px; }
 #btn-model-del { margin-top: 8px; font-size: 12px; }
+
+.row.opt.sub { margin-left: 22px; }
+.chunk .group { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; margin: -2px 0 6px; padding-bottom: 5px; border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent); font-size: 12.5px; }
+.chunk .group strong { overflow-wrap: anywhere; }
+.chunk .group-stat { flex: none; opacity: .8; }
+.chunk .group[data-level="strong"] .group-stat { color: #c9372c; opacity: 1; }
+.chunk .group[data-level="weak"] .group-stat { color: #b26a00; opacity: 1; }

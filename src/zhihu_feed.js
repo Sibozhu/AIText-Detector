@@ -1,9 +1,13 @@
 // Score Zhihu cards as they come into view. Question pages show a badge below each answer's author row.
-// The model runs in the extension's side panel; while the panel is closed the badges stay idle.
+// The model runs elsewhere (the extension's background page, or the hosted detector frame) and is reached
+// through a port. Clicking a scored badge highlights that card's flagged sentences; clicking an idle one
+// opens the panel that says what is missing.
 import { countTextChars, MIN_TEXT_CHARS, SHORT_TEXT_LABEL, shortTextMessage } from "./text_length.js";
 import { ANSWER_CARDS, FEED_CARDS, cardIdentity, cardMeta, questionRoute } from "./zhihu_cards.js";
+import { rangeAt, strip, textIndex } from "./text_ranges.js";
 
 const MAX_CHARS = 2400; // only the beginning of long texts is scored, to keep browsing fast
+const DETAIL_MAX = 12000; // a card the reader clicked is scored further, for its sentence highlights
 const BLOCKS = new Set(["P", "LI", "H1", "H2", "H3", "H4", "H5", "H6", "BLOCKQUOTE", "PRE", "DIV", "UL", "OL", "FIGCAPTION", "TR", "HR", "SECTION"]);
 const SKIP = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "FIGURE", "IMG", "VIDEO", "SVG", "CODE", "PRE", "TABLE"]);
 
@@ -29,12 +33,12 @@ function paragraphsOf(html) {
   return out;
 }
 
-function clip(paragraphs) {
+function clip(paragraphs, max) {
   const out = []; let n = 0, total = 0;
   for (const p of paragraphs) {
     total += p.length;
-    if (n >= MAX_CHARS) continue;
-    const take = p.length <= MAX_CHARS - n + 200 ? p : p.slice(0, MAX_CHARS - n);
+    if (n >= max) continue;
+    const take = p.length <= max - n + 200 ? p : p.slice(0, max - n);
     out.push(take); n += take.length;
   }
   return { paragraphs: out, used: n, total };
@@ -43,20 +47,20 @@ function clip(paragraphs) {
 const isExpanded = (card) => !card.querySelector(".RichContent.is-collapsed, .ContentItem-more");
 
 // Ask the page helper for the full content, with the rendered answer or excerpt as a fallback.
-function readCard(card) {
+function readCard(card, max = MAX_CHARS) {
   let found = null;
   const on = (ev) => { try { found = JSON.parse(ev.detail); } catch { found = null; } };
   card.addEventListener("zhai:got", on, { once: true });
   card.dispatchEvent(new CustomEvent("zhai:get", { bubbles: true }));
   card.removeEventListener("zhai:got", on);
   if (found?.html) {
-    return { ...clip(paragraphsOf(found.html)), scope: found.truncated ? "preview" : "full", via: found.via };
+    return { ...clip(paragraphsOf(found.html), max), scope: found.truncated ? "preview" : "full", via: found.via };
   }
   const rich = card.querySelector(".RichContent-inner .RichText") ?? card.querySelector('.RichContent-inner, [itemprop="text"], .RichText.ztext');
   if (!rich?.hasChildNodes()) return null;
   const expanded = isExpanded(card);
   const text = expanded ? rich.innerText : rich.innerText.replace(/阅读全文\s*$/, "").replace(/^[^:：\n]{1,20}[:：]\s*/, "");
-  return { ...clip(text.split(/\n+/).map((t) => t.trim()).filter(Boolean)), scope: expanded ? "full" : "excerpt", via: "dom" };
+  return { ...clip(text.split(/\n+/).map((t) => t.trim()).filter(Boolean), max), scope: expanded ? "full" : "excerpt", via: "dom" };
 }
 
 const fallbackKeys = new WeakMap();
@@ -98,7 +102,7 @@ function badgeOf(card) {
   if (!host) return null;
   let b = card.querySelector(`.${BADGE}`);
   if (!b) {
-    b = document.createElement("span"); b.className = BADGE; b.setAttribute("role", "img");
+    b = document.createElement("span"); b.className = BADGE; b.setAttribute("role", "button"); b.tabIndex = 0;
     const bar = document.createElement("span"); bar.className = "zhai-bar";
     const weak = document.createElement("i"); weak.className = "zhai-weak";
     const strong = document.createElement("i"); strong.className = "zhai-strong";
@@ -120,6 +124,10 @@ function paint(card, st) {
   if (!b) return;
   const num = b.querySelector(".zhai-num"), weak = b.querySelector(".zhai-weak"), strong = b.querySelector(".zhai-strong");
   b.dataset.state = st.state; b.dataset.level = st.level ?? ""; b.dataset.scope = st.scope ?? ""; b.dataset.allow = st.allow?.mode ?? "";
+  b.dataset.hl = st.hl ? "on" : ""; b.setAttribute("aria-pressed", st.hl ? "true" : "false");
+  // How many of the flagged sentences are highlighted in the page right now (fewer while the card is collapsed).
+  const shown = st.hl && st.flagged ? `${marks.get(card.dataset.zhaiKey)?.ranges.length ?? 0}/${st.flagged.length}` : "";
+  b.dataset.hlShown = shown;
   let pctWeak = 0, pctStrong = 0, label = "", tip = "";
   if (st.state === "done") {
     const r = st.result;
@@ -127,12 +135,18 @@ function paint(card, st) {
     label = `${r.pct}% AI`;
     tip = `${r.sents} 句中 ${r.flagged} 句有 AI 信号(强信号 ${r.strong} 句),占已检测文字的 ${r.pct}%。\n整体分类分数 ${r.pAi.toFixed(2)}(阈值 ${r.aiThr.toFixed(2)},${r.pAi >= r.aiThr ? "判为 AI" : "判为人类"})。\n`
       + `${SCOPE_NOTE[st.scope]}${st.total > st.used ? `,只看了前 ${st.used} 字(共 ${st.total} 字)` : `,${st.used} 字`}。\n有 AI 信号不等于确定是 AI 写的。`
-      + (st.allow ? `\n${st.allow.text}` : "");
+      + (st.allow ? `\n${st.allow.text}` : "")
+      + (shown ? `\n已在页面里高亮 ${shown.replace("/", " / ")} 句。` : "")
+      + (st.hl ? "\n点击:取消这一条的句子高亮。" : "\n点击:在这一条里高亮有 AI 信号的句子。");
   } else if (st.state === "verified") { label = "已核验"; tip = `${st.allow.text}\n核验名单:${st.allow.link}`; }
   else if (st.state === "queued") { label = "排队"; tip = "等待检测"; }
   else if (st.state === "running") { label = "检测中"; tip = "正在检测"; }
   else if (st.state === "idle" && port && enabled && st.paragraphs) { label = "排队"; tip = "等待检测:离屏幕中间近的先检测"; b.dataset.state = "queued"; }
-  else if (st.state === "idle") { label = "未检测"; tip = idleTip ?? "打开扩展的侧边栏后会自动检测列表里的文章"; }
+  else if (st.state === "idle") {
+    // Nothing can be scored right now: say why, and let a click open the panel where it is fixed.
+    label = reason === "model" ? "下载模型" : "未检测";
+    tip = (idleTip ?? (port ? "检测暂时不可用" : "还没有连接到检测模型")) + (hooks.openPanel ? "\n点击:打开人乎的面板。" : "");
+  }
   else if (st.state === "skip") { label = st.label; tip = st.tip; }
   else if (st.state === "error") { label = "出错"; tip = st.tip ?? "检测失败"; }
   weak.style.width = `${pctWeak}%`; strong.style.width = `${pctStrong}%`;
@@ -144,7 +158,7 @@ function paint(card, st) {
 const states = new Map();  // key -> state; survives the page re-rendering a card
 const cards = new Map();   // key -> Set of card elements currently showing that item
 const waiting = [];        // keys whose text has not been sent yet, nearest-to-view last
-let port = null, enabled = true, idleTip = null;
+let port = null, enabled = true, idleTip = null, reason = null, hooks = {};
 
 function setState(key, st) {
   states.set(key, st);
@@ -178,12 +192,19 @@ function connect(openPort) {
   port = p;
   p.onMessage.addListener((m) => {
     if (m.type === "hello" || m.type === "enabled") {
-      enabled = m.enabled !== false; idleTip = m.tip ?? null;
+      enabled = m.enabled !== false; idleTip = m.tip ?? null; reason = m.reason ?? null;
       if (enabled) pump(); else idleAll();
       repaintIdle();
       reportSoon();
     }
-    else if (m.type === "hold") { const st = states.get(m.key); if (st && (st.state === "queued" || st.state === "running")) { setState(m.key, { ...st, state: "idle" }); if (!waiting.includes(m.key)) waiting.push(m.key); } }
+    else if (m.type === "hold") { const st = states.get(m.key); if (st && (st.state === "queued" || st.state === "running")) { dropMarks(m.key); setState(m.key, { ...st, state: "idle", hl: null, pending: null }); if (!waiting.includes(m.key)) waiting.push(m.key); } }
+    else if (m.type === "detail") {
+      // The sentences the reader asked for, scored over more of the text than the badge first covered.
+      const st = states.get(m.key); if (!st) return;
+      setState(m.key, { ...st, ...(st.pending ?? {}), pending: null, state: "done", level: m.result.level, result: m.result, flagged: m.flagged });
+      if (st.hl) showMarks(m.key);
+      pump();
+    }
     else if (m.type === "running") { const st = states.get(m.key); if (st) setState(m.key, { ...st, state: "running", sentAt: Date.now() }); }
     else if (m.type === "allow") {
       // "verified": not scored at all; "noted": the author was reviewed, but this card is still scored.
@@ -192,9 +213,9 @@ function connect(openPort) {
     }
     else if (m.type === "result") { const st = states.get(m.key); if (st) setState(m.key, { ...st, state: "done", level: m.result.level, result: m.result }); pump(); }
     else if (m.type === "skip") { const st = states.get(m.key); if (st) setState(m.key, { ...st, state: "skip", label: m.label, tip: m.tip }); pump(); }
-    else if (m.type === "error") { const st = states.get(m.key); if (st) setState(m.key, { ...st, state: "error", tip: m.message }); pump(); }
+    else if (m.type === "error") { const st = states.get(m.key); if (st) { dropMarks(m.key); setState(m.key, { ...st, state: "error", tip: m.message, hl: null, pending: null }); } pump(); }
   });
-  p.onDisconnect.addListener(() => { if (port === p) { port = null; idleTip = null; idleAll(); repaintIdle(); } });
+  p.onDisconnect.addListener(() => { if (port === p) { port = null; idleTip = null; reason = null; idleAll(); repaintIdle(); } });
 }
 
 // Waiting cards read "排队" while the panel is connected and "未检测" otherwise: repaint them when that changes.
@@ -226,7 +247,8 @@ function distance(key) {
   return best;
 }
 function pump() {
-  if (!port || !enabled) return;
+  if (!port) { if (waiting.length) tryConnect(); return; }
+  if (!enabled) return;
   let out = 0; for (const st of states.values()) if (st.state === "queued" || st.state === "running") out++;
   while (out < MAX_OUT && waiting.length) {
     let bi = 0, bd = Infinity;
@@ -263,17 +285,16 @@ function adopt(card) {
   const host = badgeHost(card);
   const key = keyOf(card);
   if (!key) return;
-  const changed = card.dataset.zhaiKey !== key;
-  if (changed) {
-    cards.get(card.dataset.zhaiKey)?.delete(card);
-    card.dataset.zhaiKey = key;
-    if (!cards.has(key)) cards.set(key, new Set());
-    cards.get(key).add(card);
-  }
+  // Membership is checked in the map itself, not by the attribute: the page can detach a card while it
+  // re-renders (expanding does) and put the same element back, attribute and all, after a scan dropped it.
+  let changed = card.dataset.zhaiKey !== key;
+  if (changed) { cards.get(card.dataset.zhaiKey)?.delete(card); card.dataset.zhaiKey = key; }
+  if (!cards.has(key)) cards.set(key, new Set());
+  if (!cards.get(key).has(card)) { cards.get(key).add(card); changed = true; }
   const st = states.get(key);
   // An excerpt-only result is redone once the card has been expanded and the full text is in the page.
   if (st?.scope === "excerpt" && st.state !== "queued" && st.state !== "running" && isExpanded(card)) {
-    states.delete(key); prepare(card); return;
+    dropMarks(key); states.delete(key); prepare(card); return;
   }
   if (changed || !host.querySelector(`:scope > .${BADGE}`)) paint(card, st ?? { state: "idle" });
   if (!st) near.observe(card);
@@ -284,11 +305,120 @@ function scan() {
   scanTimer = null;
   for (const card of pageCards()) adopt(card);
   for (const [key, set] of cards) { for (const el of set) if (!el.isConnected) set.delete(el); if (!set.size) cards.delete(key); }
+  // The page re-renders cards and the reader expands them: keep requested highlights on the current text.
+  for (const [key, st] of states) if (st.hl && st.flagged && st.state === "done") applyMarks(key);
   reportSoon();
 }
-export function startZhihuFeed(openPort) {
+// ---- sentence highlights for one card (CSS Custom Highlight API: the page's DOM is not modified) ----
+const HL = { weak: "zhai-card-weak", strong: "zhai-card-strong" };
+const marks = new Map(); // key -> { ranges, tried }: what is highlighted for that card now
+function registry(level) {
+  const name = HL[level] ?? HL.weak;
+  let hl = CSS.highlights.get(name);
+  if (!hl) { hl = new Highlight(); hl.priority = level === "strong" ? 2 : 1; CSS.highlights.set(name, hl); }
+  return hl;
+}
+function dropMarks(key) {
+  const m = marks.get(key); if (!m) return;
+  for (const r of m.ranges) for (const name of Object.values(HL)) globalThis.CSS?.highlights?.get(name)?.delete(r);
+  marks.delete(key);
+}
+// Find the flagged sentences in whatever text the card shows now, in reading order. Returns how many were
+// found. A collapsed card shows only an excerpt, so few or none are found until the reader expands it; the
+// search is repeated whenever the card's text changes. It does not rely on recognising the expanded state.
+function applyMarks(key) {
+  const st = states.get(key), before = marks.get(key);
+  if (!st?.hl || !st.flagged || !globalThis.CSS?.highlights || typeof Highlight !== "function") return 0;
+  const roots = [...(cards.get(key) ?? [])].filter((card) => card.isConnected).map((card) => card.querySelector(".RichContent") ?? card);
+  const indexes = roots.map(textIndex), tried = indexes.map((i) => i.text.length).join();
+  // Nothing to redo while the same text is still in place.
+  if (before && before.tried === tried && before.ranges.every((r) => r.startContainer.isConnected)) return before.ranges.length;
+  dropMarks(key);
+  const ranges = [];
+  for (const index of indexes) {
+    let from = 0;
+    for (const f of st.flagged) {
+      const needle = strip(f.text);
+      if (needle.length < 2) continue;
+      let at = index.text.indexOf(needle, from);
+      if (at < 0) at = index.text.indexOf(needle);
+      if (at < 0) continue;
+      from = at + needle.length;
+      try { const r = rangeAt(index, at, needle.length); registry(f.level).add(r); ranges.push(r); } catch { /* the text changed under us */ }
+    }
+  }
+  marks.set(key, { ranges, tried });
+  if ((before?.ranges.length ?? 0) !== ranges.length) setState(key, st); // the badge's tooltip carries the count
+  return ranges.length;
+}
+
+// A short note next to the badge, for a click that has no visible effect yet.
+function hint(key, text) {
+  for (const card of cards.get(key) ?? []) {
+    const b = card.querySelector(`.${BADGE}`); if (!b) continue;
+    b.dataset.hint = text; clearTimeout(b._zhaiHint);
+    b._zhaiHint = setTimeout(() => { delete b.dataset.hint; }, 3200);
+  }
+}
+function showMarks(key) {
+  const st = states.get(key); if (!st?.hl) return;
+  if (!globalThis.CSS?.highlights) { setState(key, { ...st, hl: null }); hint(key, "这个浏览器不支持句子高亮"); return; }
+  if (!st.flagged.length) { setState(key, { ...st, hl: null }); hint(key, "这一条没有被标记的句子"); return; }
+  const n = applyMarks(key);
+  if (n >= st.flagged.length) return;
+  const collapsed = [...(cards.get(key) ?? [])].some((card) => card.isConnected && !isExpanded(card));
+  if (collapsed) hint(key, "展开全文后会显示全部句子高亮");
+  else if (n === 0) hint(key, "没能在页面里找到被标记的句子");
+}
+
+function onBadge(card) {
+  const key = card.dataset.zhaiKey, st = states.get(key);
+  if (!port || !enabled) { hooks.openPanel?.(); return; }
+  if (!st) return;
+  if (st.hl) { dropMarks(key); setState(key, { ...st, hl: null }); return; }
+  if (st.state === "queued" || st.state === "running" || st.state === "idle") { hint(key, "检测完成后再点,可以高亮句子"); return; }
+  if (st.state !== "done") return;
+  // The badge covered the start of the text. If there is more, score further before highlighting.
+  const full = readCard(card, DETAIL_MAX);
+  if (st.flagged && (!full || full.used <= st.used)) { setState(key, { ...st, hl: true }); showMarks(key); return; }
+  if (!full) return;
+  setState(key, { ...st, hl: true, state: "running", sentAt: Date.now(), pending: { scope: full.scope, via: full.via, used: full.used, total: full.total } });
+  try { port.postMessage({ type: "detail", key, paragraphs: full.paragraphs, meta: st.meta }); } catch { setState(key, { ...st, hl: null }); }
+}
+function badgeEvent(e) {
+  const b = e.target instanceof Element ? e.target.closest(`.${BADGE}`) : null;
+  if (!b) {
+    // A click elsewhere in a card that has highlights requested (阅读全文, 收起): look at its text again once it has settled.
+    const card = e.type === "click" && e.target instanceof Element ? e.target.closest(".ContentItem") : null;
+    const key = card?.dataset.zhaiKey;
+    if (key && states.get(key)?.hl) for (const ms of [400, 1200, 3000]) setTimeout(() => { if (states.get(key)?.hl && states.get(key).flagged) applyMarks(key); }, ms);
+    return;
+  }
+  if (e.type === "keydown" && e.key !== "Enter" && e.key !== " ") return;
+  const card = b.closest(".ContentItem");
+  if (!card) return;
+  e.preventDefault(); e.stopPropagation(); // the badge sits inside the title link's heading
+  onBadge(card);
+}
+
+// Reaching the model: `wake` (optional) resolves once the other end exists. Tried again while cards wait.
+let openPortFn = null, waking = false, lastTry = 0;
+function tryConnect(force = false) {
+  if (port || waking || !openPortFn) return;
+  if (!force && Date.now() - lastTry < 5000) return;
+  lastTry = Date.now();
+  if (!hooks.wake) { connect(openPortFn); return; }
+  waking = true;
+  Promise.resolve().then(() => hooks.wake()).catch(() => {}).then(() => { waking = false; connect(openPortFn); });
+}
+
+// hooks.wake(): make sure the model's host exists before connecting. hooks.openPanel(): show the panel.
+export function startZhihuFeed(openPort, options = {}) {
+  openPortFn = openPort; hooks = options;
   new MutationObserver(() => { if (scanTimer == null) scanTimer = setTimeout(scan, 300); }).observe(document.documentElement, { childList: true, characterData: true, subtree: true });
-  const reconnect = () => connect(openPort);
+  document.addEventListener("click", badgeEvent, true);
+  document.addEventListener("keydown", badgeEvent, true);
+  const reconnect = () => tryConnect(true);
   scan(); reconnect();
   return reconnect;
 }

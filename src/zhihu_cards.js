@@ -1,10 +1,12 @@
 export const FEED_CARDS = ".ContentItem.AnswerItem, .ContentItem.ArticleItem";
 export const ANSWER_CARDS = ".AnswerItem";
 
+// Every page under /question/<id> lists answers: the default order, /answers/updated (by time), and
+// whatever order zhihu adds next. Only /answer/<id> names a single answer.
 export function questionRoute(pathname) {
-  const route = /^\/question\/\d+(?:\/answer\/(\d+))?\/?$/.exec(pathname);
+  const route = /^\/question\/\d+(?:\/(.*))?$/.exec(pathname);
   if (!route) return null;
-  return route[1] ? "answer" : "question";
+  return /^answer\/\d+\/?$/.test(route[1] ?? "") ? "answer" : "question";
 }
 
 export function cardIdentity(card) {

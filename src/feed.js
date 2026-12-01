@@ -3,6 +3,7 @@
 import { makeChunks } from "./chunk.js";
 import { countTextChars, MIN_TEXT_CHARS, SHORT_TEXT_LABEL, shortTextMessage } from "./text_length.js";
 import { describeMatch } from "./allowlist.js";
+import { sentenceLevel } from "./score_summary.js";
 
 const CHUNK = 800;
 const CACHE_MAX = 500;
@@ -10,10 +11,10 @@ const SOME_PCT = 10; // share of flagged text at which a card not judged AI is s
 // A card key ("answer:123", "article:456") as the allowlist files the same content.
 const allowKey = (key) => { const m = /^(answer|article):(\d+)$/.exec(key); return m ? `zhihu-${m[1]}:${m[2]}` : null; };
 
-export function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds, isEnabled, onStats, bilingual, disabledTip, allowlist, allowLink }) {
+export function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds, isEnabled, onStats, bilingual, disabledTip, disabledReason, allowlist, allowLink, onActivity }) {
   const ports = new Set();
   const queue = [];           // { port, key, chunks }
-  const cache = new Map();    // key|length -> result summary
+  const cache = new Map();    // key|length -> { result, flagged }: the summary, and the flagged sentences for highlighting
   let current = null, seq = 0;
 
   function summarise(results) {
@@ -28,11 +29,24 @@ export function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds, i
     const pAi = pAiSum / Math.max(1, tokens), pct = Math.round((100 * (tot.weakChars + tot.strongChars)) / Math.max(1, tot.chars));
     return { ...tot, pct, pAi, aiThr: ai, level: pAi >= ai ? "ai" : pct >= SOME_PCT ? "some" : "clear" };
   }
+  // The flagged sentences in reading order, as text: the card script finds them in the page itself.
+  function flaggedOf(chunks, results) {
+    const { token, strong } = thresholds(), out = [];
+    results.forEach((r, i) => {
+      for (const x of r?.sentences ?? []) {
+        const level = sentenceLevel(x.mean, token, strong);
+        if (level === "weak" || level === "strong") out.push({ text: chunks[i].slice(x.s, x.e), level });
+      }
+    });
+    return out;
+  }
+  const hello = () => ({ enabled: isEnabled(), tip: disabledTip?.() ?? null, reason: disabledReason?.() ?? null });
   const send = (port, m) => { try { port.postMessage(m); } catch { /* tab gone */ } };
 
   async function next() {
     if (current || !queue.length) return;
     if (!isEnabled()) { for (const q of queue.splice(0)) send(q.port, { type: "hold", key: q.key }); return; }
+    onActivity?.();
     const item = queue.shift();
     if (!ports.has(item.port)) return next();
     current = { ...item, id: `feed:${++seq}`, results: [] };
@@ -50,10 +64,10 @@ export function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds, i
     else {
       const c = current; current = null;
       if (m.type === "done") {
-        const result = summarise(c.results.filter(Boolean));
-        cache.set(c.cacheKey, result);
+        const entry = { result: summarise(c.results.filter(Boolean)), flagged: flaggedOf(c.chunks, c.results) };
+        cache.set(c.cacheKey, entry);
         while (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
-        send(c.port, { type: "result", key: c.key, result });
+        send(c.port, c.detail ? { type: "detail", key: c.key, ...entry } : { type: "result", key: c.key, result: entry.result });
       } else if (m.type === "error") send(c.port, { type: "error", key: c.key, message: m.message });
       next();
     }
@@ -66,8 +80,9 @@ export function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds, i
     next();
   }
 
-  function setEnabled(on, tip = null) {
-    for (const p of ports) send(p, { type: "enabled", enabled: on, tip });
+  // With no arguments, the current state is read from the callbacks given to initFeed.
+  function setEnabled(on = isEnabled(), tip = disabledTip?.() ?? null, reason = disabledReason?.() ?? null) {
+    for (const p of ports) send(p, { type: "enabled", enabled: on, tip, reason });
     if (!on) queue.length = 0;
     else next();
   }
@@ -75,10 +90,11 @@ export function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds, i
   function attachPort(port) {
     if (port.name !== "zhihu-feed") return;
     ports.add(port);
-    send(port, { type: "hello", enabled: isEnabled(), tip: disabledTip?.() ?? null });
+    send(port, { type: "hello", ...hello() });
     port.onMessage.addListener((m) => {
       if (m?.type === "stats" && m.stats) { onStats?.(port.sender?.tab?.id, m.stats); return; }
-      if (m?.type !== "score" || typeof m.key !== "string" || !Array.isArray(m.paragraphs)) return;
+      if ((m?.type !== "score" && m?.type !== "detail") || typeof m.key !== "string" || !Array.isArray(m.paragraphs)) return;
+      const detail = m.type === "detail"; // the reader asked for this card's sentences: answered ahead of the queue
       if (!isEnabled()) { send(port, { type: "hold", key: m.key }); return; } // never leave a request unanswered
       // Reviewed content is not scored; a reviewed author's newer content is scored with a note.
       const meta = m.meta && typeof m.meta === "object" ? m.meta : {};
@@ -93,14 +109,14 @@ export function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds, i
       }
       const chunks = makeChunks(paragraphs, CHUNK);
       const cacheKey = `${m.key}|${chunks.join("").length}`;
-      if (cache.has(cacheKey)) { send(port, { type: "result", key: m.key, result: cache.get(cacheKey) }); return; }
+      if (cache.has(cacheKey)) { const hit = cache.get(cacheKey); send(port, detail ? { type: "detail", key: m.key, ...hit } : { type: "result", key: m.key, result: hit.result }); return; }
       if (!bilingual) {
         // The Chinese-only model is not run on text with almost no Chinese, as for a whole page.
         const joined = chunks.join(""), han = (joined.match(/\p{Script=Han}/gu) ?? []).length, letters = (joined.match(/[\p{L}\p{N}]/gu) ?? []).length || 1;
         if (han / letters < 0.1) { send(port, { type: "skip", key: m.key, label: "非中文", tip: "这段文字基本不是中文,当前模型只适用于中文,没有检测。" }); return; }
       }
       if (!chunks.length) { send(port, { type: "error", key: m.key, message: "没有可检测的文字" }); return; }
-      queue.push({ port, key: m.key, chunks, cacheKey });
+      if (detail) queue.unshift({ port, key: m.key, chunks, cacheKey, detail }); else queue.push({ port, key: m.key, chunks, cacheKey });
       next();
     });
     port.onDisconnect.addListener(() => {
@@ -116,5 +132,5 @@ export function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds, i
     for (const tab of tabs) extension.tabs.sendMessage(tab.id, { type: "zhihu-feed-panel-ready" }).catch(() => {});
   }).catch(() => {});
 
-  return { attachPort, onWorkerMessage, onWorkerReset, setEnabled, get pending() { return queue.length + (current ? 1 : 0); } };
+  return { attachPort, onWorkerMessage, onWorkerReset, setEnabled, get pending() { return queue.length + (current ? 1 : 0); }, get ports() { return ports.size; } };
 }

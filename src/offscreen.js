@@ -1,0 +1,169 @@
+// The model host: a hidden extension page that owns the inference worker. Zhihu tabs connect to it for
+// their badges whether or not a side panel is open; side panels connect to it for page runs and for the
+// model download. It is created on demand by the background service worker, drops the model from memory
+// after a while without work, and closes itself when nothing is connected.
+import { initFeed } from "./feed.js";
+import { summarizeChunk } from "./score_summary.js";
+import { modelStatus } from "./modelstore.js";
+import { getAllow, allowLink, loadAllowlist } from "./allowlist_store.js";
+
+const MODEL = __MODEL__, REMOTE = MODEL.remote === true;
+const BILINGUAL = MODEL.kind === "rbt3" || MODEL.kind === "laya3";
+const flag = (key, fallback) => { try { const v = localStorage.getItem(key); return v == null ? fallback : v !== "0"; } catch { return fallback; } };
+const testMs = (key, ms) => { try { return (__TEST__ && Number(localStorage.getItem(key))) || ms; } catch { return ms; } };
+const UNLOAD_MS = testMs("test-unload-ms", 10 * 60e3); // no work and no panel for this long: free the model's memory
+const CLOSE_MS = testMs("test-close-ms", 60e3);        // nothing connected for this long: close this page
+
+let worker = null, gen = 0, phase = "none", readyMsg = null, lastStatus = null, initParams = null;
+let whenReady = null, settle = null;
+let thresholds = null, fallback = null, lastUse = Date.now();
+let modelOk = !REMOTE;
+const panels = new Map(); // port -> id
+const jobs = new Map();   // host job id -> { port, job }
+const stats = new Map();  // tab id -> counts from that zhihu page
+let panelSeq = 0;
+const touch = () => { lastUse = Date.now(); };
+const tell = (port, m) => { try { port.postMessage(m); } catch { /* panel gone */ } };
+const broadcast = (m, except = null) => { for (const port of panels.keys()) if (port !== except) tell(port, m); };
+function setPhase(next) { phase = next; broadcast({ t: "phase", phase }); }
+
+function reset(message, except = null) {
+  if (!worker) return;
+  const old = gen;
+  worker.terminate(); worker = null; readyMsg = null; lastStatus = null; initParams = null; jobs.clear();
+  const s = settle; settle = null; whenReady = null;
+  s?.reject(new Error(message ?? "推理线程已重置"));
+  broadcast({ t: "gone", gen: old, message }, except);
+  setPhase("none");
+  feed.onWorkerReset();
+}
+
+// After a backend failure at run time: first leave the float16 graph, then leave the GPU.
+let noHalf = false;
+function stepDown() {
+  const info = readyMsg?.info;
+  if (info?.backend !== "webgpu") return;
+  if (info.half) noHalf = true; else fallback = "wasm";
+}
+// An offscreen page has no chrome.runtime.getManifest: the version is compiled in.
+const HALF_REFUSED = "half-refused", VERSION = __VERSION__;
+const halfRefused = () => { try { return localStorage.getItem(HALF_REFUSED) === VERSION; } catch { return false; } };
+
+function start(params) {
+  gen++; initParams = params; readyMsg = null; lastStatus = null;
+  const w = worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+  whenReady = new Promise((resolve, reject) => { settle = { resolve, reject }; });
+  whenReady.catch(() => {});
+  w.addEventListener("message", (ev) => { if (w === worker) onWorker(ev.data); });
+  w.addEventListener("error", (e) => { if (w === worker) reset(e?.message || "推理线程异常退出"); });
+  setPhase("init");
+  w.postMessage({ type: "init", ...params, forceBackend: fallback ?? params.forceBackend ?? null, noHalf: noHalf || params.noHalf === true || halfRefused() });
+}
+
+function onWorker(m) {
+  touch();
+  if (m.type === "status") { lastStatus = m; broadcast({ t: "w", gen, m }); return; }
+  if (m.type === "ready") {
+    // The float16 graph did not pass on this GPU: do not build it again on every load of this version.
+    if (m.info?.backend === "webgpu" && !m.info.half && /float16/.test(m.info.note ?? "")) { try { localStorage.setItem(HALF_REFUSED, VERSION); } catch { /* ignore */ } }
+    readyMsg = m; thresholds = { ai: m.aiThreshold, token: m.tokenThreshold, strong: m.strongThreshold }; modelOk = true;
+    broadcast({ t: "w", gen, m }); setPhase("ready");
+    settle?.resolve(); settle = null;
+    feed.setEnabled();
+    return;
+  }
+  if (m.type === "error" && m.phase === "init") {
+    broadcast({ t: "w", gen, m });
+    const s = settle; settle = null;
+    worker.terminate(); worker = null; whenReady = null; initParams = null; setPhase("none");
+    s?.reject(Object.assign(new Error(m.message), { code: m.code }));
+    feed.onWorkerReset();
+    refreshModel();
+    return;
+  }
+  if (feed.onWorkerMessage(m)) {
+    // A badge job hit a backend failure: reload the model, on the CPU if the GPU was in use.
+    if (m.type === "error" && m.fatal) { stepDown(); reset("推理后端出错,已重新加载"); }
+    return;
+  }
+  const owner = jobs.get(m.job);
+  if (!owner) return;
+  if (m.type !== "chunk") jobs.delete(m.job);
+  if (m.type === "error" && m.fatal) stepDown();
+  tell(owner.port, { t: "w", gen, m: { ...m, job: owner.job } });
+}
+
+async function refreshModel() {
+  if (!REMOTE) return;
+  let ok = false;
+  try { ok = (await modelStatus(await (await fetch(new URL("./models/model_manifest.json", import.meta.url))).json())).ready; } catch { ok = false; }
+  modelOk = ok;
+  if (!ok && phase === "ready") reset("检测模型已删除");
+  feed.setEnabled();
+}
+
+// ---- zhihu badges ----
+const feedOn = () => flag("feed", true), bgOn = () => flag("feed-bg", true);
+const disabledReason = () => (!modelOk ? "model" : !feedOn() ? "off" : !bgOn() && !panels.size ? "panel" : null);
+const TIPS = {
+  model: "还没有下载检测模型。在人乎的侧边栏里下载后,这里会自动检测。",
+  off: "「知乎卡片自动检测」已在人乎的侧边栏里关闭。",
+  panel: "已设为只在侧边栏打开时检测。打开人乎的侧边栏后继续。",
+};
+const feed = initFeed({
+  bilingual: BILINGUAL, allowlist: getAllow, allowLink, onActivity: touch,
+  isEnabled: () => disabledReason() == null, disabledReason, disabledTip: () => TIPS[disabledReason()] ?? null,
+  ensureWorker: () => { if (phase === "none") start({ allowDownload: false }); return whenReady; },
+  postToWorker: (m) => worker?.postMessage(m),
+  chunkStats: (r) => summarizeChunk(r, thresholds.token, thresholds.strong),
+  thresholds: () => thresholds ?? {},
+  onStats: (tabId, s) => { if (tabId == null) return; if (s) stats.set(tabId, s); else stats.delete(tabId); broadcast({ t: "stats", tabId, stats: s }); },
+});
+
+// ---- side panels ----
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== "engine") return;
+  const id = ++panelSeq;
+  panels.set(port, id); touch();
+  port.onMessage.addListener((m) => {
+    touch();
+    if (m.t === "panel") tell(port, { t: "hello", phase, modelOk, stats: [...stats] });
+    else if (m.t === "init") {
+      // A load the badges started cannot download: a panel that may download takes over.
+      if (phase === "init" && m.params.allowDownload && !initParams?.allowDownload) reset("改为下载模型", port);
+      if (phase === "none") start(m.params);
+      tell(port, { t: "attached", gen });
+      if (phase === "ready") tell(port, { t: "w", gen, m: readyMsg });
+      else if (lastStatus) tell(port, { t: "w", gen, m: lastStatus });
+    }
+    else if (m.t === "post" && worker) {
+      const w = m.m;
+      if (w.type === "score") { const job = `p${id}|${w.job}`; jobs.set(job, { port, job: w.job }); worker.postMessage({ ...w, job }); }
+      else if (w.type === "cancel") worker.postMessage({ ...w, job: `p${id}|${w.job}` });
+      else if (w.type === "stop-loading") worker.postMessage(w);
+    }
+    else if (m.t === "terminate") { if (worker && m.gen === gen) reset("侧边栏重置了模型", port); }
+    else if (m.t === "settings") feed.setEnabled();
+    else if (m.t === "model-changed") refreshModel();
+  });
+  port.onDisconnect.addListener(() => {
+    void chrome.runtime.lastError;
+    panels.delete(port);
+    for (const [job, owner] of jobs) if (owner.port === port) { worker?.postMessage({ type: "cancel", job }); jobs.delete(job); }
+    // A download nobody is watching is paused; what was downloaded is kept.
+    if (!panels.size && phase === "init" && initParams?.allowDownload) reset("侧边栏已关闭,下载暂停");
+    feed.setEnabled();
+  });
+  feed.setEnabled();
+});
+
+// ---- lifetime ----
+setInterval(() => {
+  const idle = Date.now() - lastUse;
+  if (worker && phase === "ready" && !panels.size && !feed.pending && idle > UNLOAD_MS) reset("长时间没有检测,已释放模型占用的内存");
+  if (!worker && !panels.size && !feed.ports && idle > CLOSE_MS) window.close();
+}, Math.min(30e3, CLOSE_MS));
+
+loadAllowlist();
+refreshModel();
+if (__TEST__) window.__zhHost = { get phase() { return phase; }, get panels() { return panels.size; }, get ports() { return feed.ports; }, get modelOk() { return modelOk; } };
