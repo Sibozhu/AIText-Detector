@@ -1,7 +1,10 @@
 import { build } from "esbuild";
 import { readFileSync, writeFileSync, cpSync, mkdirSync, rmSync, readdirSync, linkSync, copyFileSync, existsSync, statSync } from "node:fs";
 import { buildIndex, loadEntries, validateAll } from "./scripts/allowlist.mjs";
-const OUT = "dist";
+import { toFirefoxManifest } from "./scripts/firefox.mjs";
+// BROWSER=firefox (or --firefox) writes dist-firefox/ instead, so the Chrome package is unchanged.
+const BROWSER = process.env.BROWSER === "firefox" || process.argv.includes("--firefox") ? "firefox" : "chrome";
+const OUT = BROWSER === "firefox" ? "dist-firefox" : "dist";
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(`${OUT}/ort`, { recursive: true }); mkdirSync(`${OUT}/models`, { recursive: true });
 // MODEL=ms (default): the three-head laya-multilingual model; only its graph is packaged, the weights are downloaded on first use.
@@ -19,11 +22,19 @@ const SITE = process.env.SITE_URL || "https://sibozhu.github.io/ZhiHuman/", REPO
 const entries = loadEntries(), problems = validateAll(entries);
 if (problems.length) throw new Error(`allowlist: ${problems.map((p) => `${p.file}: ${p.message}`).join("; ")}`);
 const allowlist = buildIndex(entries);
-const common = { define: { __MODEL__: JSON.stringify(modelInfo), __TEST__: JSON.stringify(!!process.env.TEST_GRANT_ALL_SITES), __VERSION__: JSON.stringify(JSON.parse(readFileSync("static/manifest.json", "utf8")).version), __SITE__: JSON.stringify(SITE), __REPO__: JSON.stringify(REPO), __ALLOWLIST__: JSON.stringify(allowlist) }, bundle: true, minify: false, target: "chrome121", logLevel: "info" };
-await build({ ...common, entryPoints: ["src/sidepanel.js", "src/background.js", "src/offscreen.js", "src/welcome.js"], outdir: OUT, format: "esm" });
+const common = { define: { __MODEL__: JSON.stringify(modelInfo), __TEST__: JSON.stringify(!!process.env.TEST_GRANT_ALL_SITES), __FIREFOX__: JSON.stringify(BROWSER === "firefox"), __VERSION__: JSON.stringify(JSON.parse(readFileSync("static/manifest.json", "utf8")).version), __SITE__: JSON.stringify(SITE), __REPO__: JSON.stringify(REPO), __ALLOWLIST__: JSON.stringify(allowlist) }, bundle: true, minify: false, target: BROWSER === "firefox" ? "firefox128" : "chrome121", logLevel: "info" };
+if (BROWSER === "firefox") {
+  await build({ ...common, entryPoints: ["src/sidepanel.js", "src/welcome.js"], outdir: OUT, format: "esm" });
+  // Firefox runs the background as a classic event page, and the model host lives in it.
+  await build({ ...common, entryPoints: { background: "src/background_firefox.js" }, outdir: OUT, format: "iife" });
+} else await build({ ...common, entryPoints: ["src/sidepanel.js", "src/background.js", "src/offscreen.js", "src/welcome.js"], outdir: OUT, format: "esm" });
 await build({ ...common, entryPoints: ["src/worker.js"], outdir: OUT, format: "esm", external: ["./ort/ort.webgpu.min.mjs"] });
 await build({ ...common, entryPoints: { extract: "src/extract.js", zhihu_main: "src/zhihu_main.js", zhihu_feed: "src/zhihu_content.js" }, outdir: OUT, format: "iife" });
 cpSync("static", OUT, { recursive: true });
+if (BROWSER === "firefox") {
+  writeFileSync(`${OUT}/manifest.json`, JSON.stringify(toFirefoxManifest(JSON.parse(readFileSync(`${OUT}/manifest.json`, "utf8"))), null, 2));
+  rmSync(`${OUT}/offscreen.html`, { force: true });
+}
 for (const name of ["LICENSE", "THIRD_PARTY_NOTICES.md", "LICENSES"]) {
   cpSync(name, `${OUT}/${name}`, { recursive: true });
 }
@@ -39,4 +50,4 @@ for (const f of readdirSync(src)) {
   // Hard-link large files so the build does not duplicate them on disk.
   if (statSync(`${src}/${f}`).size > 50e6) linkSync(`${src}/${f}`, `${OUT}/models/${f}`); else copyFileSync(`${src}/${f}`, `${OUT}/models/${f}`);
 }
-console.log("built", OUT, "model", MODEL);
+console.log("built", OUT, "browser", BROWSER, "model", MODEL);

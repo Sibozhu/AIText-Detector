@@ -373,7 +373,11 @@ function showMarks(key) {
 
 function onBadge(card) {
   const key = card.dataset.zhaiKey, st = states.get(key);
-  if (!port || !enabled) { hooks.openPanel?.(); return; }
+  if (!port || !enabled) {
+    // Resolves to false where the panel cannot be opened from a page (Firefox): say where to click instead.
+    Promise.resolve(hooks.openPanel?.()).then((opened) => { if (opened === false) hint(key, "请点浏览器工具栏里的「人乎」图标"); }, () => {});
+    return;
+  }
   if (!st) return;
   if (st.hl) { dropMarks(key); setState(key, { ...st, hl: null }); return; }
   if (st.state === "queued" || st.state === "running" || st.state === "idle") { hint(key, "检测完成后再点,可以高亮句子"); return; }

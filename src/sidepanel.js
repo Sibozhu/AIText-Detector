@@ -5,9 +5,10 @@ import { modelStatus, removeAll } from "./modelstore.js";
 import { countTextChars, MIN_TEXT_CHARS, shortTextMessage } from "./text_length.js";
 import { describeMatch } from "./allowlist.js";
 import { getAllow, allowLink, loadAllowlist } from "./allowlist_store.js";
+import { ext } from "./ext.js";
 
 const $ = (id) => document.getElementById(id);
-const extensionName = chrome.i18n.getMessage("extensionName");
+const extensionName = ext.i18n.getMessage("extensionName");
 document.title = extensionName;
 $("extension-name").textContent = extensionName;
 
@@ -123,7 +124,7 @@ function startWorker() {
 
 // Run one of the helpers that extract.js installed in the page.
 async function inPage(tabId, method, args = []) {
-  const [{ result }] = await chrome.scripting.executeScript({
+  const [{ result }] = await ext.scripting.executeScript({
     target: { tabId }, args: [method, args],
     func: (method, args) => {
       const api = globalThis.__zhAiDetectPage;
@@ -318,13 +319,13 @@ function showAllow(hit, { tabId, anyway = false }) {
 }
 
 function setBadge(tabId, text, color) {
-  if (tabId == null || !chrome.action) return;
+  if (tabId == null || !ext.action) return;
   // Tab-specific badge; Chrome clears it by itself when the tab navigates.
   if (text) {
-    chrome.action.setBadgeBackgroundColor({ tabId, color }).catch(() => {});
-    chrome.action.setBadgeTextColor?.({ tabId, color: "#ffffff" }).catch(() => {});
+    ext.action.setBadgeBackgroundColor({ tabId, color }).catch(() => {});
+    ext.action.setBadgeTextColor?.({ tabId, color: "#ffffff" }).catch(() => {});
   }
-  chrome.action.setBadgeText({ tabId, text }).catch(() => {});
+  ext.action.setBadgeText({ tabId, text }).catch(() => {});
 }
 
 function remember(j) {
@@ -448,7 +449,7 @@ function beginRun() {
 }
 
 function pageErrorText(msg) {
-  if (/gallery cannot be scripted|chrome:\/\/|chrome-extension:\/\/|edge:\/\/|devtools:\/\/|view-source:|about:/i.test(msg)) {
+  if (/gallery cannot be scripted|chrome:\/\/|chrome-extension:\/\/|moz-extension:\/\/|edge:\/\/|devtools:\/\/|view-source:|about:/i.test(msg)) {
     return "浏览器内置页面、扩展页面和应用商店页面无法检测。可以把文字复制后粘贴到「粘贴文本检测」里。";
   }
   if (/file:\/\//i.test(msg)) return "无法读取本地文件页面。请在扩展详情页打开「允许访问文件网址」后重试,或把文字粘贴到「粘贴文本检测」里。";
@@ -461,13 +462,13 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
   setStatus("读取页面正文…");
   try {
     if (tabId == null) {
-      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      const [tab] = await ext.tabs.query({ active: true, currentWindow: true });
       if (!tab?.id) throw new Error("找不到当前标签页");
       tabId = tab.id;
     }
-    const tab = await chrome.tabs.get(tabId);
+    const tab = await ext.tabs.get(tabId);
     const key = tab.url ? `${tabId}|${tab.url}` : null;
-    await chrome.scripting.executeScript({ target: { tabId }, files: ["extract.js"] });
+    await ext.scripting.executeScript({ target: { tabId }, files: ["extract.js"] });
     try { await inPage(tabId, "clearHighlights"); } catch { /* nothing to clear */ }
     highlightedTabs.delete(tabId);
     if (!highlightedTabs.size) els.clear.hidden = true;
@@ -503,7 +504,7 @@ const ALL_SITES = { origins: ["<all_urls>"] };
 async function autoAnalyse(tabId, reloaded) {
   if (!follow) return;
   let tab;
-  try { tab = await chrome.tabs.get(tabId); } catch { return; }
+  try { tab = await ext.tabs.get(tabId); } catch { return; }
   if (!tab.active || tab.windowId !== myWindowId) return;
   const showing = job?.tabId === tabId && job.key === `${tabId}|${tab.url}` && document.body.dataset.state !== "error";
   if (showing && !reloaded) return; // already showing this page
@@ -523,7 +524,7 @@ function scheduleFollow(tabId, reloaded = false) {
 async function setFollow(on, { ask }) {
   if (on) {
     let granted = false;
-    try { granted = ask ? await chrome.permissions.request(ALL_SITES) : await chrome.permissions.contains(ALL_SITES); } catch { granted = false; }
+    try { granted = ask ? await ext.permissions.request(ALL_SITES) : await ext.permissions.contains(ALL_SITES); } catch { granted = false; }
     if (!granted) { on = false; if (ask) setStatus("没有获得读取网页的授权,自动检测未开启。", true); }
   }
   follow = on; els.follow.checked = on;
@@ -575,25 +576,25 @@ els.list.addEventListener("keydown", (e) => {
 });
 // The toolbar icon was clicked while this panel was already open: analyse that tab, but only
 // if the click happened in this panel's own window.
-chrome.runtime?.onMessage?.addListener((m) => {
+ext.runtime?.onMessage?.addListener((m) => {
   if (m?.type !== "action-clicked") return;
-  chrome.windows.getCurrent().then((w) => { if (w.id === m.windowId && !els.page.disabled) analysePage(m.tabId); }).catch(() => {});
+  ext.windows.getCurrent().then((w) => { if (w.id === m.windowId && !els.page.disabled) analysePage(m.tabId); }).catch(() => {});
 });
 
 els.follow.addEventListener("change", async () => {
   // permissions.request must run inside this click.
   const on = await setFollow(els.follow.checked, { ask: true });
-  if (on && !els.page.disabled) { const [tab] = await chrome.tabs.query({ active: true, currentWindow: true }); if (tab?.id) scheduleFollow(tab.id); }
+  if (on && !els.page.disabled) { const [tab] = await ext.tabs.query({ active: true, currentWindow: true }); if (tab?.id) scheduleFollow(tab.id); }
 });
-if (chrome.tabs?.onActivated) {
-  chrome.windows.getCurrent().then((w) => { myWindowId = w.id; }).catch(() => {});
-  chrome.tabs.onActivated.addListener(({ tabId, windowId }) => { if (windowId === myWindowId) scheduleFollow(tabId); });
-  chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
+if (ext.tabs?.onActivated) {
+  ext.windows.getCurrent().then((w) => { myWindowId = w.id; }).catch(() => {});
+  ext.tabs.onActivated.addListener(({ tabId, windowId }) => { if (windowId === myWindowId) scheduleFollow(tabId); });
+  ext.tabs.onUpdated.addListener((tabId, info, tab) => {
     if (tab.windowId !== myWindowId || !tab.active) return;
     if (info.status === "complete") scheduleFollow(tabId, true);
     else if (info.url && tab.status === "complete") scheduleFollow(tabId);
   });
-  chrome.permissions.onRemoved?.addListener(() => { if (follow) setFollow(true, { ask: false }); });
+  ext.permissions.onRemoved?.addListener(() => { if (follow) setFollow(true, { ask: false }); });
   let saved = null; try { saved = localStorage.getItem("follow"); } catch { /* ignore */ }
   if (saved === "1") setFollow(true, { ask: false });
 }
@@ -682,7 +683,7 @@ openEngine({
   stats: onFeedStats, phase: attachIfLoaded,
 });
 // The welcome page's button: start the first download without a second click.
-chrome.runtime?.onMessage?.addListener((m, _sender, respond) => {
+ext.runtime?.onMessage?.addListener((m, _sender, respond) => {
   if (m?.type !== "start-download") return;
   if (REMOTE && !modelReady && !modelBusy) downloadModel();
   respond(true);
