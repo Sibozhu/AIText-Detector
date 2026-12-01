@@ -182,5 +182,6 @@
   ],
   "proportion_logit": 0.592826783657074,
   "tolerance": 0.1,
+  "tolerance_int8": 0.2,
   "prefix_token_ids": []
 }

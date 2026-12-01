@@ -12,6 +12,9 @@ const DIR = "model-laya3-v1";
 const STATE = "state.json";
 const PROBE_BYTES = 256 * 1024, PROBE_MS = 8000, CONNECT_MS = 20000, STALL_MS = 20000, MAX_FAILS = 8;
 const RUNTIME = { emb: "token_embeddings_fp16.bin", weights: "weights_fp16.bin", tok: "tokenizer.json", tokCfg: "tokenizer_config.json" };
+// The 8-bit embedding table of the INT8 package (chengli-thu/laya-multilingual-zh-ai-detector-int8): one int8 row per
+// token and one float32 scale per row. A manifest that lists these two files instead of the float16 table runs on them as they are.
+const INT8 = { rows: "token_embeddings_int8.bin", scales: "embedding_scales_f32.bin" };
 
 const dir = async () => (await navigator.storage.getDirectory()).getDirectoryHandle(DIR, { create: true });
 async function readJson(d, name) { try { return JSON.parse(await (await (await d.getFileHandle(name)).getFile()).text()); } catch { return null; } }
@@ -181,7 +184,8 @@ export async function loadModel(manifest, { allowDownload, prefer, sources, stat
     await writeJson(d, STATE, { files, done: true, at: Date.now() });
   }
   status({ stage: "embeddings", text: "读取词表向量…" });
-  const emb = await readAll(d, RUNTIME.emb);
+  const listed = (name) => manifest.files.some((f) => local(f) === name);
+  const emb = listed(INT8.rows) && listed(INT8.scales) ? { int8: await readAll(d, INT8.rows), scales: await readAll(d, INT8.scales) } : { fp16: await readAll(d, RUNTIME.emb) };
   status({ stage: "model", text: "读取模型权重…" });
   const weights = await readAll(d, RUNTIME.weights);
   const text = async (name) => new TextDecoder().decode(await readAll(d, name));
