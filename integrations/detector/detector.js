@@ -17,6 +17,7 @@ form.hidden = zhihu;
 const feed = initFeed({
   isEnabled: () => Boolean(thresholds),
   disabledTip: () => thresholds ? null : "点「人乎」准备检测模型",
+  disabledReason: () => thresholds ? null : "model",
   bilingual: true,
   ensureWorker: async () => { if (!thresholds) throw new Error("请先准备检测模型"); },
   postToWorker: (message) => worker.postMessage(message),

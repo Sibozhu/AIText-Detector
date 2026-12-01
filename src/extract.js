@@ -1,6 +1,7 @@
 // Injected into the page on demand. Returns the text to analyse; nothing leaves the browser.
 import { Readability } from "@mozilla/readability";
 import { ANSWER_CARDS, cardMeta, questionRoute } from "./zhihu_cards.js";
+import { occurrences, rangeAt, strip, textIndex } from "./text_ranges.js";
 
 const BLOCK = "p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,td,figcaption";
 
@@ -70,6 +71,38 @@ function pageMeta(root) {
   return { author: null, published };
 }
 
+// Pages where several people write under one another (a submission with its reviews and replies). An
+// article extractor keeps only the first post there, so these are read post by post instead: each post
+// becomes a section that is scored and summarised on its own. One entry per site.
+const THREADS = [{
+  // OpenReview forum: the submission, then every review, comment, rebuttal and decision.
+  test: () => /(^|\.)openreview\.net$/.test(location.hostname) && !!document.querySelector(".forum-note, #forum-replies .note"),
+  root: () => document.querySelector(".forum-container") ?? document.querySelector("main"),
+  pageTitle: () => document.querySelector(".forum-note .citation_title, .forum-title h2")?.innerText.trim(),
+  posts: () => [...document.querySelectorAll(".forum-note, #forum-replies .note")],
+  postTitle: (post) => {
+    if (post.matches(".forum-note")) return "投稿正文";
+    const text = (sel) => post.querySelector(`:scope > ${sel}`)?.innerText.replace(/\s+/g, " ").trim() ?? "";
+    const kind = text(".subheading .invitation") || text(".heading h4"), by = text(".subheading .signatures");
+    return [kind, by].filter(Boolean).join(" ") || "回复";
+  },
+  // The long text fields of this post itself, not of the replies nested under it. Ratings and other one-line fields are left out.
+  fields: (post) => [...post.querySelectorAll(".note-content-value")].filter((el) => el.closest(".forum-note, .note") === post),
+}];
+const FIELD_MIN = 40;
+function extractThread(base) {
+  const site = THREADS.find((t) => { try { return t.test(); } catch { return false; } });
+  if (!site) return null;
+  const sections = [];
+  for (const post of site.posts()) {
+    const paragraphs = site.fields(post).map(linesFromLive).filter((lines) => lines.join("").length >= FIELD_MIN).flat();
+    if (paragraphs.length) sections.push({ title: site.postTitle(post), paragraphs });
+  }
+  if (!sections.length) return null;
+  markRoot(site.root());
+  return { ...base, title: site.pageTitle() || base.title, source: "thread", sections, paragraphs: sections.flatMap((s) => s.paragraphs) };
+}
+
 function extract() {
   const r = extractText();
   if (r.source === "selection" || r.list !== undefined) return r;
@@ -108,6 +141,8 @@ function extractText() {
     if (el) markRoot(el);
     if (el) return { ...base, source: "zhihu", paragraphs: linesFromLive(el) };
   }
+  const thread = extractThread(base);
+  if (thread) return thread;
   try {
     const article = new Readability(document.cloneNode(true)).parse();
     if (article?.content) {
@@ -130,7 +165,6 @@ function extractText() {
 
 // ---- in-page highlighting -------------------------------------------------
 const STYLE_ID = "zh-ai-detect-style";
-const strip = (t) => t.replace(/\s+/g, "");
 
 function ensureStyle() {
   if (document.getElementById(STYLE_ID)) return;
@@ -187,48 +221,6 @@ function findElements(parts) {
 
 // ---- sentence highlighting (CSS Custom Highlight API: the page's DOM is not modified) ----------
 const HL_NAMES = { weak: "zh-ai-weak", strong: "zh-ai-strong" };
-const SKIP_TEXT = new Set(["SCRIPT", "STYLE", "NOSCRIPT", "TEXTAREA", "TEMPLATE"]);
-
-// All text under the root with whitespace removed, plus where each text node starts in that string.
-function textIndex(root) {
-  const nodes = [], starts = [], shown = new Map();
-  let text = "";
-  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-  for (let n = w.nextNode(); n; n = w.nextNode()) {
-    const par = n.parentElement;
-    if (!par || SKIP_TEXT.has(par.tagName)) continue;
-    // Skip text that is not rendered, to match the innerText-based extraction.
-    let vis = shown.get(par);
-    if (vis === undefined) { vis = par.checkVisibility ? par.checkVisibility() : true; shown.set(par, vis); }
-    if (!vis) continue;
-    const t = strip(n.nodeValue);
-    if (!t) continue;
-    nodes.push(n); starts.push(text.length); text += t;
-  }
-  return { nodes, starts, text };
-}
-
-// Position in the stripped string -> (text node, offset in the node's raw text).
-function pointAt(index, pos, isEnd) {
-  let lo = 0, hi = index.nodes.length - 1;
-  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (index.starts[mid] <= pos) lo = mid; else hi = mid - 1; }
-  // An end position that falls exactly on a node boundary belongs to the end of the previous node.
-  if (isEnd && lo > 0 && index.starts[lo] === pos) lo--;
-  const node = index.nodes[lo], raw = node.nodeValue;
-  let need = pos - index.starts[lo], i = 0;
-  for (; i < raw.length && need > 0; i++) if (!/\s/.test(raw[i])) need--;
-  if (!isEnd) while (i < raw.length && /\s/.test(raw[i])) i++;
-  return [node, i];
-}
-
-// Length-preserving case fold: CSS text-transform changes the case of extracted text but not of the text nodes.
-const fold = (t) => t.replace(/\p{L}/gu, (c) => { const l = c.toLowerCase(); return l.length === c.length ? l : c; });
-function occurrences(hay, needle, retry = true) {
-  const out = [];
-  for (let i = hay.indexOf(needle); i >= 0 && out.length < 50; i = hay.indexOf(needle, i + 1)) out.push(i);
-  return out.length || !retry ? out : occurrences(fold(hay), fold(needle), false);
-}
-
 // Where the chunk sits in the page: the stripped-text position its anchor sentence maps to, minus the
 // anchor's own stripped offset inside the chunk. Each sentence is then expected at base + its offset,
 // which tells repeated sentences apart.
@@ -243,10 +235,7 @@ function resolver(index, anchor) {
     const want = base == null ? found[0] : base + off;
     const at = found.reduce((a, b) => (Math.abs(b - want) < Math.abs(a - want) ? b : a));
     if (base == null) base = at - off;
-    const range = document.createRange();
-    range.setStart(...pointAt(index, at, false));
-    range.setEnd(...pointAt(index, at + needle.length, true));
-    return range;
+    return rangeAt(index, at, needle.length);
   };
 }
 
