@@ -13,8 +13,8 @@ document.title = extensionName;
 $("extension-name").textContent = extensionName;
 
 const els = { engine: $("engine"), status: $("status"), progress: $("progress"), page: $("btn-page"), stop: $("btn-stop"),
-  text: $("text"), btnText: $("btn-text"), follow: $("opt-follow"), hl: $("opt-hl"), feed: $("opt-feed"), feedBg: $("opt-feed-bg"),
-  gWeak: $("g-weak"), gStrong: $("g-strong"), gNum: $("g-num"), clear: $("btn-clear"), chunk: $("chunk"), summary: $("summary"),
+  text: $("text"), follow: $("opt-follow"), hl: $("opt-hl"), feed: $("opt-feed"), feedBg: $("opt-feed-bg"),
+  gWeak: $("g-weak"), gStrong: $("g-strong"), gNum: $("g-num"), chunk: $("chunk"), summary: $("summary"),
   sumTitle: $("sum-title"), sumLine: $("sum-line"), sumMeta: $("sum-meta"), sumDoc: $("sum-doc"), sumScope: $("sum-scope"), sumHl: $("sum-hl"), list: $("chunks"),
   sumReport: $("sum-report"), allowBox: $("allow-box"), allowText: $("allow-text"), allowLink: $("allow-link"), anyway: $("btn-anyway") };
 
@@ -67,7 +67,7 @@ function setStatus(text, isError = false) {
   els.status.classList.toggle("error", isError);
 }
 function setBusy(busy) {
-  els.page.disabled = busy; els.btnText.disabled = busy; els.chunk.disabled = busy;
+  els.page.disabled = busy; els.chunk.disabled = busy;
   els.stop.hidden = !busy; els.stop.disabled = false;
 }
 
@@ -76,9 +76,17 @@ function describeEngine(info) {
   return `${modelName} · 本机推理:${where} · 加载 ${(info.loadMs / 1000).toFixed(1)} 秒` + (info.note ? ` · ${info.note}` : "");
 }
 
+// The header has room for a few words; the full line is in the settings.
+function showEngine(info) {
+  els.engine.classList.toggle("ready", !!info);
+  els.engine.textContent = info ? `模型就绪 · ${info.backend === "webgpu" ? "显卡" : "CPU"}` : "模型未加载";
+  const full = $("engine-full"); if (full) full.textContent = info ? describeEngine(info) : "模型未加载";
+  els.engine.title = info ? describeEngine(info) : "";
+}
+
 function resetWorker() {
   worker?.terminate(); worker = null; ready = null; engine = null;
-  els.engine.textContent = "模型未加载";
+  showEngine(null);
 }
 
 function startWorker() {
@@ -100,7 +108,7 @@ function startWorker() {
       } else if (m.type === "ready") {
         engine = m.info; aiThr = m.aiThreshold; tokThr = m.tokenThreshold; STRONG = m.strongThreshold; modelName = m.modelName;
 
-        els.engine.textContent = describeEngine(engine);
+        showEngine(engine);
         if (REMOTE) modelNowReady();
         resolve();
       } else if (m.type === "error" && m.phase === "init") {
@@ -162,7 +170,7 @@ async function highlightChunk(j, i) {
   try {
     const n = await inPage(j.tabId, "highlightSentences", [items, anchorOf(text, r)]);
     j.hl[i] = n;
-    if (n.found > 0) { highlightedTabs.add(j.tabId); els.clear.hidden = false; }
+    if (n.found > 0) highlightedTabs.add(j.tabId);
   } catch { j.hl[i] = { found: 0, missed: 0, failed: items.length }; }
   if (j === job) renderHlNote();
 }
@@ -181,7 +189,6 @@ function renderHlNote() {
 async function clearHighlights() {
   const tabs = [...highlightedTabs]; highlightedTabs.clear();
   for (const id of tabs) { try { await inPage(id, "clearHighlights"); } catch { /* tab closed or navigated */ } }
-  els.clear.hidden = true;
   if (job) { job.hl = new Array(job.chunks.length); els.sumHl.hidden = true; }
 }
 
@@ -218,6 +225,7 @@ function renderPending(chunks) {
   }));
 }
 
+const FOLD_AT = 5, FOLD_KEEP = 3; // a chunk with more flagged sentences than FOLD_AT shows FOLD_KEEP of them until opened
 function renderChunk(i, r) {
   const li = els.list.children[i];
   if (!li) return;
@@ -239,6 +247,15 @@ function renderChunk(i, r) {
       p.append(sc, text.slice(x.s, x.e).trim());
       p.title = `${LABEL[lv]}:这句话里各 token 的平均 AI 概率 ${x.mean.toFixed(2)}`;
       box.append(p);
+    }
+    // A long list is folded to its first sentences; the rest opens in place.
+    if (box.children.length > FOLD_AT) {
+      box.classList.add("folded");
+      const more = document.createElement("button"); more.type = "button"; more.className = "link more-sents";
+      const label = () => { more.textContent = box.classList.contains("folded") ? `展开其余 ${box.querySelectorAll(".sent").length - FOLD_KEEP} 句` : "收起"; };
+      more.addEventListener("click", (e) => { e.stopPropagation(); box.classList.toggle("folded"); label(); });
+      more.addEventListener("keydown", (e) => e.stopPropagation());
+      label(); box.append(more);
     }
     li.querySelector(".preview").replaceWith(box);
   }
@@ -471,7 +488,6 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
     await ext.scripting.executeScript({ target: { tabId }, files: ["extract.js"] });
     try { await inPage(tabId, "clearHighlights"); } catch { /* nothing to clear */ }
     highlightedTabs.delete(tabId);
-    if (!highlightedTabs.size) els.clear.hidden = true;
     const result = await inPage(tabId, "extract");
     if (run !== runSeq) return;
     if (result?.list !== undefined) {
@@ -549,12 +565,28 @@ function locateFromEvent(e) {
   return true;
 }
 
-els.page.addEventListener("click", () => analysePage());
-els.btnText.addEventListener("click", () => {
+// One button: with text in the box it scores that text, with the box empty it scores the page.
+const textCount = $("text-count"), textClear = $("btn-text-clear");
+function showInput() {
+  const has = !!els.text.value.trim();
+  els.page.textContent = has ? "检测这段文字" : "检测当前页面";
+  textCount.textContent = has ? `${countTextChars(els.text.value)} 字` : "";
+  textClear.hidden = !has;
+}
+els.text.addEventListener("input", showInput);
+textClear.addEventListener("click", () => { els.text.value = ""; showInput(); els.text.focus(); });
+els.page.addEventListener("click", () => {
+  showInput();
+  if (!els.text.value.trim()) { analysePage(); return; }
   const run = beginRun();
   analyse({ paragraphs: els.text.value.split(/\n+/), title: "粘贴的文本", source: "paste", tabId: null }, run);
 });
-els.clear.addEventListener("click", clearHighlights);
+showInput();
+// The settings replace the main view; the switches in them keep working while hidden.
+function showSettings(on, at) { $("main").hidden = on; $("settings").hidden = !on; if (on) (at ? $(at) : document.documentElement).scrollIntoView(); else scrollTo(0, 0); }
+$("btn-settings").addEventListener("click", () => showSettings(true));
+$("btn-how").addEventListener("click", () => showSettings(true, "how"));
+$("btn-back").addEventListener("click", () => showSettings(false));
 els.hl.addEventListener("change", async () => {
   if (!els.hl.checked) { await clearHighlights(); return; }
   if (!job?.locatable) return;
@@ -658,8 +690,9 @@ function renderFeedStats() {
   el.hidden = !feedStats.size;
   const src = [["html", "组件"], ["item", "组件"], ["answer", "组件"], ["article", "组件"], ["data", "组件"], ["store", "数据仓库"], ["dom", "页面文字"]]
     .reduce((m, [k, name]) => { if (via[k]) m.set(name, (m.get(name) ?? 0) + via[k]); return m; }, new Map());
-  el.textContent = `知乎列表:页面上 ${tot.cards} 篇,已读取 ${tot.read} 篇(全文 ${tot.full},只有摘要 ${tot.excerpt}),已检测 ${tot.done}${tot.verified ? `,已核验 ${tot.verified}` : ""},排队 ${tot.wait},跳过 ${tot.skip}${tot.error ? `,出错 ${tot.error}` : ""}`
+  el.title = `知乎列表:页面上 ${tot.cards} 篇,已读取 ${tot.read} 篇(全文 ${tot.full},只有摘要 ${tot.excerpt}),已检测 ${tot.done}${tot.verified ? `,已核验 ${tot.verified}` : ""},排队 ${tot.wait},跳过 ${tot.skip}${tot.error ? `,出错 ${tot.error}` : ""}`
     + (src.size ? ` · 文字来源:${[...src].map(([k, v]) => `${k} ${v}`).join("、")}` : "");
+  el.textContent = `本页已检测 ${tot.done + tot.verified} 条` + (tot.wait ? `,排队 ${tot.wait} 条` : "") + (tot.error ? `,出错 ${tot.error} 条` : "");
 }
 // The badges are scored in the background page; this panel only holds the switches and shows the counts.
 let feedBg = true; try { feedBg = localStorage.getItem("feed-bg") !== "0"; } catch { /* storage unavailable */ }

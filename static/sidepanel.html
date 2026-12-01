@@ -6,9 +6,11 @@
 <link rel="stylesheet" href="sidepanel.css">
 </head>
 <body>
+<div id="main">
 <header>
   <h1 id="extension-name">人乎</h1>
   <p id="engine" class="muted">模型未加载</p>
+  <button id="btn-settings" class="icon" aria-label="设置" title="设置">⚙</button>
 </header>
 
 <section id="model-box" hidden>
@@ -27,37 +29,18 @@
 </section>
 
 <section id="controls">
-  <div class="row">
-    <button id="btn-page" class="primary">检测当前页面</button>
-    <button id="btn-stop" hidden>停止</button>
+  <div class="compose">
+    <textarea id="text" rows="1" placeholder="粘贴文字到这里；留空就检测当前页面" aria-label="要检测的文字"></textarea>
+    <div class="under">
+      <small id="text-count"></small>
+      <button id="btn-text-clear" class="link" hidden>清空</button>
+      <button id="btn-stop" hidden>停止</button>
+      <button id="btn-page" class="primary">检测当前页面</button>
+    </div>
   </div>
   <p id="input-hint" class="hint"></p>
-  <details id="paste">
-    <summary>粘贴文本检测</summary>
-    <textarea id="text" rows="6" placeholder="把要检测的文本粘贴到这里"></textarea>
-    <button id="btn-text">检测这段文本</button>
-  </details>
-  <div class="row opt">
-    <label title="打开后,切换标签页或打开新页面时自动检测,不用再点扩展图标。需要授权扩展读取你打开的网页。"><input type="checkbox" id="opt-follow"> 切换页面时自动检测</label>
-  </div>
-  <div class="row opt">
-    <label title="知乎首页、搜索结果和问题页会在各回答或文章旁显示检测标记。点已检测的标记,可以在那一条里高亮有 AI 信号的句子。"><input type="checkbox" id="opt-feed" checked> 知乎卡片自动检测</label>
-  </div>
-  <div class="row opt sub">
-    <label title="打开后,关掉侧边栏也会继续检测知乎卡片:模型在后台运行,十分钟没有检测就释放内存。关闭后,只在侧边栏打开时检测。"><input type="checkbox" id="opt-feed-bg" checked> 侧边栏关闭时也检测</label>
-  </div>
-  <p id="feed-stats" class="hint" hidden></p>
-  <div class="row opt">
-    <label><input type="checkbox" id="opt-hl" checked> 在网页中高亮有 AI 信号的句子</label>
-    <button id="btn-clear" hidden>清除高亮</button>
-  </div>
-  <label class="row opt">分块大小
-    <select id="chunk">
-      <option value="400">约 400 字</option>
-      <option value="800" selected>约 800 字</option>
-      <option value="1600">约 1600 字</option>
-    </select>
-  </label>
+  <label class="sw"><span>在网页中高亮<small id="sum-hl" hidden></small></span><input type="checkbox" class="tog" id="opt-hl" checked></label>
+  <label class="sw"><span>切换页面时自动检测<small>换标签页或打开新页面时自动检测。需要授权读取你打开的网页。</small></span><input type="checkbox" class="tog" id="opt-follow"></label>
 </section>
 
 <p id="status" role="status" aria-live="polite"></p>
@@ -87,19 +70,42 @@
       <figcaption>AI 信号占比</figcaption>
     </figure>
   </div>
-  <p id="sum-meta" class="muted"></p>
-  <p id="sum-doc" class="muted"></p>
   <p id="sum-scope" class="muted"></p>
-  <p id="sum-hl" class="muted" hidden></p>
+  <details class="more">
+    <summary>更多数字</summary>
+    <p id="sum-meta" class="muted"></p>
+    <p id="sum-doc" class="muted"></p>
+  </details>
   <a id="sum-report" class="report" target="_blank" rel="noopener" hidden title="在浏览器里打开 GitHub 上的公开申请表,会自动填好这个网址和标题">认为是误报？申请核验</a>
 </section>
 
 <ol id="chunks"></ol>
 
-<footer>
-  <details>
-    <summary>怎么读这个结果</summary>
-    <ul>
+<section id="feed-row">
+  <label class="sw"><span>知乎回答旁的检测标记<small id="feed-stats" hidden></small></span><input type="checkbox" class="tog" id="opt-feed" checked></label>
+  <label class="sw"><span>关掉侧边栏也检测知乎<small>模型在后台运行，十分钟没有检测就释放内存。</small></span><input type="checkbox" class="tog" id="opt-feed-bg" checked></label>
+</section>
+<button id="btn-how" class="link">怎么读这个结果</button>
+</div>
+
+<div id="settings" hidden>
+<header>
+  <button id="btn-back" class="icon" aria-label="返回" title="返回">‹</button>
+  <h1>设置</h1>
+</header>
+<h3>检测</h3>
+<label class="sw"><span>分块大小<small>长文按块送进模型</small></span>
+  <select id="chunk">
+    <option value="400">约 400 字</option>
+    <option value="800" selected>约 800 字</option>
+    <option value="1600">约 1600 字</option>
+  </select>
+</label>
+<h3>模型</h3>
+<p id="engine-full" class="muted">模型未加载</p>
+<button id="btn-model-del" hidden>删除已下载的模型</button>
+<h3 id="how">怎么读这个结果</h3>
+<ul>
       <li>全部计算在本机浏览器完成,页面文本不会上传。</li>
       <li id="foot-net"></li>
       <li id="foot-thr"></li>
@@ -112,9 +118,7 @@
       <li id="foot-allow"></li>
       <li>请不要把这里的结果当作指控任何人的依据。</li>
     </ul>
-    <button id="btn-model-del" hidden>删除已下载的模型</button>
-  </details>
-</footer>
+</div>
 <script type="module" src="sidepanel.js"></script>
 </body>
 </html>
