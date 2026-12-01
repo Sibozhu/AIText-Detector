@@ -23,7 +23,7 @@
 | **Chrome 扩展** | 检测网页、选区和知乎 | [**从 Chrome 商店安装**](https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio) |
 | **油猴（Tampermonkey）** | 已装油猴，刷知乎时逐条标记 | [**查看脚本导入步骤**](#油猴) |
 | **DSH Web** | 在 DSH 面板检测粘贴文字 | [**查看 DSH 安装命令**](#dsh-web) |
-| **Firefox** | 从源码临时载入，功能与 Chrome 扩展相同 | [**查看 Firefox 构建步骤**](#firefox) |
+| **Firefox** | 检测网页、选区和知乎 | [**查看 Firefox 安装步骤**](#firefox) |
 
 </div>
 
@@ -50,6 +50,15 @@
 3. 在知乎右下角点**人乎 → 准备模型**。模型就绪后继续浏览，回答会逐条标记。
 
 [油猴完整指南](https://sibozhu.github.io/ZhiHuman/install/tampermonkey/)
+
+### Firefox
+
+1. 用 Firefox 128 或更新版本，下载 [Firefox 安装包](https://github.com/Sibozhu/ZhiHuman/releases/latest/download/zhihuman-firefox.zip)，不用解压。
+2. 在地址栏打开 `about:debugging#/runtime/this-firefox`，点**临时载入附加组件**，选择下载的 ZIP。
+3. 安装后会打开一个引导页，点**打开侧边栏并下载**。也可以点工具栏里的**人乎**图标，在侧边栏里点**下载模型**。
+4. 准备好后，可以检测当前页面、选区或粘贴文字。刷知乎时回答旁会自动出现检测标记。
+
+Firefox 版还没有上架附加组件商店，临时载入的附加组件在重启 Firefox 后需要按第 2 步重新载入，已下载的模型会保留。检测以单线程 CPU 运行，比 Chrome 上的显卡路径慢。点知乎上的「下载模型」或「未检测」标记不能直接打开侧边栏，需要点工具栏里的人乎图标。
 
 ### DSH Web
 
@@ -108,11 +117,7 @@ npm run build
 npm test
 ```
 
-### Firefox
-
-Firefox 没有 Chrome 的 side panel API，侧边栏改用 `sidebar_action` 提供，后台由事件页而不是 service worker 承担。`npm run build:firefox` 生成 `dist-firefox/`，需要 Firefox 128 或更新版本（知乎页面的辅助脚本用了 `world: "MAIN"` 的 content script）。在 `about:debugging#/runtime/this-firefox` 点**临时载入附加组件**，选 `dist-firefox/manifest.json`。重载或重启后在同一个入口重新载入即可，已下载的模型会保留。Firefox 的扩展页面拿不到 cross-origin isolation，推理固定以单线程 WASM 运行，比 Chrome 上的 GPU 路径慢；WebGPU 能否启用取决于 Firefox 版本和平台。在 Firefox 上，检测模型运行在扩展的后台页面里；点知乎上的「下载模型」或「未检测」标记不能直接打开侧边栏，需要点工具栏里的人乎图标。Chrome 的 `dist/` 和商店包不受影响。
-
-`npm run build` 生成可加载的 `dist/`，白名单 `allowlist/entries/` 会编进侧边栏。`npm run site` 在 `_site/` 生成预览。网站从 `main` 的 `docs/` 发布。更新网站或白名单时，维护者运行 `npm run site:docs` 并将生成的文件纳入 PR，合并后 GitHub Pages 会发布。`npm test` 检查白名单的格式与匹配，在 Chrome 中验证问题页逐条检测和滚动加载，并运行哈希与数值转换测试。维护者可运行 `python3 scripts/package.py`，把正式构建打包为 GitHub 发行用的 `release/zhihuman-chrome.zip` 和 Chrome 商店用的 `release/zhihuman-chrome-web-store.zip`。`npm run store:check` 查询商店当前版本并检查商店包能否提交，`npm run store:submit -- --confirm` 上传并送审，凭据的放法见 `scripts/publish-store.mjs` 开头。
+`npm run build` 生成可加载的 `dist/`，`npm run build:firefox` 生成 Firefox 用的 `dist-firefox/`（侧边栏用 `sidebar_action`，后台是事件页，检测模型运行在后台页面里），白名单 `allowlist/entries/` 会编进侧边栏。`npm run site` 在 `_site/` 生成预览。网站从 `main` 的 `docs/` 发布。更新网站或白名单时，维护者运行 `npm run site:docs` 并将生成的文件纳入 PR，合并后 GitHub Pages 会发布。`npm test` 检查白名单的格式与匹配，在 Chrome 中验证问题页逐条检测和滚动加载，并运行哈希与数值转换测试。维护者可运行 `python3 scripts/package.py`，把正式构建打包为 GitHub 发行用的 `release/zhihuman-chrome.zip` 和 Chrome 商店用的 `release/zhihuman-chrome-web-store.zip`。`npm run store:check` 查询商店当前版本并检查商店包能否提交，`npm run store:submit -- --confirm` 上传并送审，凭据的放法见 `scripts/publish-store.mjs` 开头。
 
 遇到问题时，请附 Chrome 版本、扩展版本和复现步骤。 [提交 Issue](https://github.com/Sibozhu/ZhiHuman/issues/new)
 

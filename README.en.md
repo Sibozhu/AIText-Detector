@@ -21,7 +21,7 @@
 | **Chrome extension** | Check web pages, selections, and Zhihu | [**Install from the Chrome Web Store**](https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio) |
 | **Tampermonkey** | See per-answer badges while browsing Zhihu | [**See how to import the script**](#tampermonkey) |
 | **DSH Web** | Check pasted text in your DSH panel | [**See DSH install commands**](#dsh-web) |
-| **Firefox** | Load an unpacked build from source; same features as the Chrome extension | [**See the Firefox build**](#firefox) |
+| **Firefox** | Check web pages, selections, and Zhihu | [**See Firefox install steps**](#firefox) |
 
 </div>
 
@@ -48,6 +48,15 @@ Chrome automatically updates the store version. [Full Chrome guide (Chinese)](ht
 3. On Zhihu, select **人乎** (ZhiHuman) in the bottom right and then **准备模型** (Prepare model). Badges appear as you browse.
 
 [Full Tampermonkey guide (Chinese)](https://sibozhu.github.io/ZhiHuman/install/tampermonkey/)
+
+### Firefox
+
+1. In Firefox 128 or newer, download the [Firefox package](https://github.com/Sibozhu/ZhiHuman/releases/latest/download/zhihuman-firefox.zip). Do not unzip it.
+2. Open `about:debugging#/runtime/this-firefox`, select **Load Temporary Add-on**, and choose the ZIP.
+3. A welcome page opens after installation: select **打开侧边栏并下载** (Open the sidebar and download). You can also click the **ZhiHuman** toolbar icon and select **下载模型** (Download model) in the sidebar.
+4. Check a page, a selection, or pasted text. On Zhihu, badges appear beside answers.
+
+The Firefox build is not on addons.mozilla.org yet. A temporary add-on has to be loaded again (step 2) after Firefox restarts; the downloaded model is kept. Inference runs on a single CPU thread and is slower than the GPU path in Chrome. Clicking a 下载模型 or 未检测 badge on Zhihu cannot open the sidebar: click the toolbar icon instead.
 
 ### DSH Web
 
@@ -97,10 +106,6 @@ npm ci
 npm run build
 npm test
 ```
-
-### Firefox
-
-Firefox has no side panel API: the same page is declared with `sidebar_action`, and the background runs as an event page instead of a service worker. `npm run build:firefox` writes `dist-firefox/` and needs Firefox 128 or newer, because the Zhihu page helper is a `world: "MAIN"` content script. Open `about:debugging#/runtime/this-firefox`, choose **Load Temporary Add-on**, and pick `dist-firefox/manifest.json`. Reload it from the same place after a restart; the downloaded model is kept. Extension pages in Firefox are not cross-origin isolated, so inference always runs as single-threaded WASM and is slower than the GPU path in Chrome; whether WebGPU is available depends on the Firefox version and platform. On Firefox the model runs in the extension's background page, and clicking a 下载模型 or 未检测 badge on Zhihu cannot open the sidebar: click the toolbar icon instead. The Chrome `dist/` and the store ZIP are unchanged.
 
 The build produces an unpacked extension in `dist/` and compiles the allowlist in `allowlist/entries/` into the side panel. `npm run site` builds the preview into `_site/`. GitHub Pages publishes from `docs/` on `main`. For website or allowlist updates, a maintainer runs `npm run site:docs` and includes the generated files in the pull request before merging. The tests cover the allowlist, question-page badges, scroll loading, hashing, and numeric conversion. Maintainers can run `python3 scripts/package.py` to package a production build as `release/zhihuman-chrome.zip` for GitHub releases and `release/zhihuman-chrome-web-store.zip` for the Chrome Web Store. `npm run store:check` reports what the store currently has and whether the store ZIP can be submitted; `npm run store:submit -- --confirm` uploads it and submits it for review. See the top of `scripts/publish-store.mjs` for where credentials go.
 
