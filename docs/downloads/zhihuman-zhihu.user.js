@@ -591,7 +591,10 @@ ${st.allow.text}` : "") + (shown ? `
   function onBadge(card) {
     const key = card.dataset.zhaiKey, st = states.get(key);
     if (!port || !enabled) {
-      hooks.openPanel?.();
+      Promise.resolve(hooks.openPanel?.()).then((opened) => {
+        if (opened === false) hint(key, "\u8BF7\u70B9\u6D4F\u89C8\u5668\u5DE5\u5177\u680F\u91CC\u7684\u300C\u4EBA\u4E4E\u300D\u56FE\u6807");
+      }, () => {
+      });
       return;
     }
     if (!st) return;
