@@ -160,7 +160,17 @@ const cards = new Map();   // key -> Set of card elements currently showing that
 const waiting = [];        // keys whose text has not been sent yet, nearest-to-view last
 let port = null, enabled = true, idleTip = null, reason = null, hooks = {};
 
+// Diagnostics for the card highlights: run localStorage.setItem("zhai-debug", "1") in the page's console and
+// reload. Lines start with [zhai] in that console.
+const DEBUG = (() => { try { return localStorage.getItem("zhai-debug") === "1"; } catch { return false; } })();
+const T0 = Date.now();
+const trace = (what, data) => { if (DEBUG) console.log(`[zhai] +${((Date.now() - T0) / 1000).toFixed(2)}s ${what} ${data ? JSON.stringify(data) : ""}`); };
+const brief = (st) => (st ? { state: st.state, hl: !!st.hl, scope: st.scope, via: st.via, used: st.used, total: st.total, flagged: st.flagged?.length ?? null } : null);
+const shape = (card) => ({ connected: card.isConnected, key: card.dataset.zhaiKey, rich: [...card.querySelectorAll(".RichContent")].map((r) => `${r.className}|${r.innerText.length}`),
+  collapsed: !!card.querySelector(".RichContent.is-collapsed"), more: !!card.querySelector(".ContentItem-more"), badge: !!card.querySelector(`.${BADGE}`), chars: card.innerText.length });
+
 function setState(key, st) {
+  if (DEBUG) { const was = states.get(key); if (was?.hl || st.hl) trace("state", { key, from: brief(was), to: brief(st), by: new Error().stack.split("\n").slice(2, 5).map((l) => l.trim().replace(/\(?chrome-extension:\/\/[^/]+\//, "(")).join(" < ") }); }
   states.set(key, st);
   for (const el of cards.get(key) ?? []) if (el.isConnected) paint(el, st);
   reportSoon();
@@ -200,7 +210,8 @@ function connect(openPort) {
     else if (m.type === "hold") { const st = states.get(m.key); if (st && (st.state === "queued" || st.state === "running")) { dropMarks(m.key); setState(m.key, { ...st, state: "idle", hl: null, pending: null }); if (!waiting.includes(m.key)) waiting.push(m.key); } }
     else if (m.type === "detail") {
       // The sentences the reader asked for, scored over more of the text than the badge first covered.
-      const st = states.get(m.key); if (!st) return;
+      const st = states.get(m.key); if (!st) { trace("detail reply for an unknown card", { key: m.key }); return; }
+      trace("detail reply", { key: m.key, flagged: m.flagged?.length, hl: !!st.hl });
       setState(m.key, { ...st, ...(st.pending ?? {}), pending: null, state: "done", level: m.result.level, result: m.result, flagged: m.flagged });
       if (st.hl) showMarks(m.key);
       pump();
@@ -288,12 +299,13 @@ function adopt(card) {
   // Membership is checked in the map itself, not by the attribute: the page can detach a card while it
   // re-renders (expanding does) and put the same element back, attribute and all, after a scan dropped it.
   let changed = card.dataset.zhaiKey !== key;
-  if (changed) { cards.get(card.dataset.zhaiKey)?.delete(card); card.dataset.zhaiKey = key; }
+  if (changed) { if (DEBUG && card.dataset.zhaiKey) trace("card changed key", { from: card.dataset.zhaiKey, to: key }); cards.get(card.dataset.zhaiKey)?.delete(card); card.dataset.zhaiKey = key; }
   if (!cards.has(key)) cards.set(key, new Set());
-  if (!cards.get(key).has(card)) { cards.get(key).add(card); changed = true; }
+  if (!cards.get(key).has(card)) { cards.get(key).add(card); changed = true; if (DEBUG && states.get(key)?.hl) trace("card registered", { key, elements: cards.get(key).size, card: shape(card) }); }
   const st = states.get(key);
   // An excerpt-only result is redone once the card has been expanded and the full text is in the page.
   if (st?.scope === "excerpt" && st.state !== "queued" && st.state !== "running" && isExpanded(card)) {
+    trace("excerpt result dropped after expanding", { key, was: brief(st) });
     dropMarks(key); states.delete(key); prepare(card); return;
   }
   if (changed || !host.querySelector(`:scope > .${BADGE}`)) paint(card, st ?? { state: "idle" });
@@ -304,7 +316,7 @@ let scanTimer = null;
 function scan() {
   scanTimer = null;
   for (const card of pageCards()) adopt(card);
-  for (const [key, set] of cards) { for (const el of set) if (!el.isConnected) set.delete(el); if (!set.size) cards.delete(key); }
+  for (const [key, set] of cards) { for (const el of set) if (!el.isConnected) { set.delete(el); if (DEBUG && states.get(key)?.hl) trace("card element left the page", { key, left: set.size }); } if (!set.size) cards.delete(key); }
   // The page re-renders cards and the reader expands them: keep requested highlights on the current text.
   for (const [key, st] of states) if (st.hl && st.flagged && st.state === "done") applyMarks(key);
   reportSoon();
@@ -333,6 +345,11 @@ function applyMarks(key) {
   const indexes = roots.map(textIndex), tried = indexes.map((i) => i.text.length).join();
   // Nothing to redo while the same text is still in place.
   if (before && before.tried === tried && before.ranges.every((r) => r.startContainer.isConnected)) return before.ranges.length;
+  if (DEBUG) {
+    const all = [...(cards.get(key) ?? [])], missing = [];
+    for (const index of indexes) for (const f of st.flagged) { const n = strip(f.text); if (n.length >= 2 && !index.text.includes(n) && missing.length < 3) missing.push(n.slice(0, 40)); }
+    trace("search", { key, elements: all.length, cards: all.map(shape), indexed: indexes.map((i) => i.text.length), flagged: st.flagged.length, firstFlagged: strip(st.flagged[0]?.text ?? "").slice(0, 40), missing, textStart: indexes[0]?.text.slice(0, 60) });
+  }
   dropMarks(key);
   const ranges = [];
   for (const index of indexes) {
@@ -348,6 +365,7 @@ function applyMarks(key) {
     }
   }
   marks.set(key, { ranges, tried });
+  trace("highlighted", { key, found: ranges.length, of: st.flagged.length, registry: Object.values(HL).map((n) => CSS.highlights.get(n)?.size ?? 0) });
   if ((before?.ranges.length ?? 0) !== ranges.length) setState(key, st); // the badge's tooltip carries the count
   return ranges.length;
 }
@@ -373,6 +391,7 @@ function showMarks(key) {
 
 function onBadge(card) {
   const key = card.dataset.zhaiKey, st = states.get(key);
+  trace("badge click", { key, st: brief(st), port: !!port, enabled, card: shape(card), inMap: !!cards.get(key)?.has(card) });
   if (!port || !enabled) {
     // Resolves to false where the panel cannot be opened from a page (Firefox): say where to click instead.
     Promise.resolve(hooks.openPanel?.()).then((opened) => { if (opened === false) hint(key, "请点浏览器工具栏里的「人乎」图标"); }, () => {});
@@ -395,6 +414,7 @@ function badgeEvent(e) {
     // A click elsewhere in a card that has highlights requested (阅读全文, 收起): look at its text again once it has settled.
     const card = e.type === "click" && e.target instanceof Element ? e.target.closest(".ContentItem") : null;
     const key = card?.dataset.zhaiKey;
+    if (DEBUG && card && (states.get(key)?.hl || [...states.values()].some((x) => x.hl))) trace("click in a card", { key, hl: !!states.get(key)?.hl, on: `${e.target.tagName}.${String(e.target.className).slice(0, 60)}`, text: e.target.textContent.trim().slice(0, 12), card: shape(card) });
     if (key && states.get(key)?.hl) for (const ms of [400, 1200, 3000]) setTimeout(() => { if (states.get(key)?.hl && states.get(key).flagged) applyMarks(key); }, ms);
     return;
   }
@@ -419,6 +439,24 @@ function tryConnect(force = false) {
 // hooks.wake(): make sure the model's host exists before connecting. hooks.openPanel(): show the panel.
 export function startZhihuFeed(openPort, options = {}) {
   openPortFn = openPort; hooks = options;
+  if (DEBUG) {
+    console.log("[zhai] diagnostics on", location.pathname);
+    // What the page does to a card that has highlights requested.
+    new MutationObserver((list) => {
+      if (![...states.values()].some((x) => x.hl)) return;
+      const seen = new Map();
+      for (const m of list) {
+        const el = m.target.nodeType === 1 ? m.target : m.target.parentElement; if (!el || el.closest(`.${BADGE}`)) continue;
+        const describe = (n) => (n.nodeType === 1 ? `${n.tagName}.${String(n.className).slice(0, 50)}${n.dataset?.zhaiKey ? `[${n.dataset.zhaiKey}]` : ""}` : "#text");
+        const cardsIn = (nodes) => [...nodes].filter((n) => n.nodeType === 1 && (n.matches(".ContentItem") || n.querySelector(".ContentItem"))).length;
+        const near = el.closest(".ContentItem"), key = near?.dataset.zhaiKey ?? (cardsIn(m.addedNodes) + cardsIn(m.removedNodes) ? "(card added/removed)" : null);
+        if (!key || (near && !states.get(key)?.hl)) continue;
+        const line = `${m.type} on ${describe(el)} +${[...m.addedNodes].map(describe).join(",").slice(0, 160)} -${[...m.removedNodes].map(describe).join(",").slice(0, 160)}${m.attributeName ? ` @${m.attributeName}=${el.getAttribute(m.attributeName)}` : ""}`;
+        seen.set(`${key} ${line}`, (seen.get(`${key} ${line}`) ?? 0) + 1);
+      }
+      let n = 0; for (const [line, count] of seen) { if (n++ < 40) trace("dom", { change: line, times: count }); }
+    }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "data-zhai-key", "name", "data-zop"] });
+  }
   new MutationObserver(() => { if (scanTimer == null) scanTimer = setTimeout(scan, 300); }).observe(document.documentElement, { childList: true, characterData: true, subtree: true });
   document.addEventListener("click", badgeEvent, true);
   document.addEventListener("keydown", badgeEvent, true);
