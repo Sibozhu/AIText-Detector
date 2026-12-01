@@ -28,6 +28,13 @@ try {
       onMessage: { addListener(fn) { listener = fn; queueMicrotask(() => fn({ type: "hello", enabled: true })); } },
       onDisconnect: { addListener() {} },
       postMessage(message) {
+        if (message.type === "detail") {
+          // The reader asked for a card's sentences: flag its first two.
+          const flagged = message.paragraphs.join("").match(/[^。！？]+[。！？]/g).slice(0, 2).map((text) => ({ text, level: "weak" }));
+          const result = { pct: 30, pAi: 0.3, aiThr: 0.5, chars: 200, weakChars: 60, strongChars: 0, sents: 5, flagged: 2, strong: 0, level: "some" };
+          queueMicrotask(() => listener({ type: "detail", key: message.key, result, flagged }));
+          return;
+        }
         if (message.type !== "score") return;
         scores.push(message);
         // The panel found 202 on the reviewed allowlist, and 201's author reviewed only up to an earlier date.
@@ -144,4 +151,50 @@ try {
   assert.deepEqual(await measureTitle(201), { rightAligned: true, overlapsText: false, wraps: false, nearTop: true, belowTitle: false });
   assert.deepEqual(await measureTitle(202), { rightAligned: true, overlapsText: false, wraps: true, nearTop: false, belowTitle: true });
   console.log("Feed badges stay top-right beside short and long titles. On a narrow card, the badge wraps below the title.");
+
+  // Highlights requested on a collapsed feed card, then 阅读全文. The page's own helper hands over the full
+  // body, as zhihu's React props do; the expanded body is then mounted twice with the same text, as React
+  // does when it re-renders the content after expanding. Ranges over the first copy collapse onto its
+  // parent and must not be taken for highlights that are still shown.
+  await page.setViewport({ width: 1040, height: 800 });
+  const fullBody = answerParagraphs(answers[0].text);
+  await page.evaluate((html) => {
+    document.addEventListener("zhai:get", (ev) => {
+      if (ev.target.getAttribute("name") !== "201") return;
+      ev.stopImmediatePropagation();
+      ev.target.dispatchEvent(new CustomEvent("zhai:got", { detail: JSON.stringify({ html, via: "html", truncated: false }) }));
+    }, true);
+    const card = document.querySelector('[name="201"]');
+    window.fixtureBody = (expanded) => {
+      const rich = document.createElement("div");
+      rich.className = expanded ? "RichContent" : "RichContent is-collapsed";
+      rich.innerHTML = expanded ? `<div class="RichContent-inner"><div class="RichText ztext" itemprop="text">${html}</div></div><button class="ContentItem-less">收起</button>`
+        : `<div class="RichContent-inner"><span class="RichText ztext">读者小记：${card.querySelector(".RichText").textContent.slice(0, 15)}…</span><button class="ContentItem-more">阅读全文</button></div>`;
+      card.querySelector(".RichContent").replaceWith(rich);
+      rich.querySelector("button").addEventListener("click", () => {
+        window.fixtureBody(!expanded);
+        setTimeout(() => window.fixtureBody(!expanded), 600); // the second commit: same text, new nodes
+      });
+    };
+    window.fixtureBody(false);
+  }, fullBody);
+  const marked = () => page.evaluate(() => {
+    const card = document.querySelector('[name="201"]'), b = card.querySelector(".zhai-badge");
+    const ranges = ["zhai-card-weak", "zhai-card-strong"].flatMap((name) => [...(CSS.highlights.get(name) ?? [])]);
+    return { hl: b.dataset.hl, shown: b.dataset.hlShown, painted: ranges.filter((r) => !r.collapsed && card.contains(r.startContainer) && r.startContainer.nodeType === 3).map((r) => r.toString()) };
+  });
+  await page.click('[name="201"] .zhai-badge');
+  await page.waitForFunction(() => document.querySelector('[name="201"] .zhai-badge').dataset.hl === "on" && document.querySelector('[name="201"] .zhai-badge').dataset.hlShown);
+  assert.equal((await marked()).painted.length, 0);
+  const flagged = answers[0].text.match(/[^。！？]+[。！？]/g).slice(0, 2);
+  for (const step of ["阅读全文", "收起", "阅读全文"]) {
+    await page.click(`[name="201"] .ContentItem-${step === "收起" ? "less" : "more"}`);
+    await new Promise((r) => setTimeout(r, 1800));
+    const now = await marked();
+    if (step === "收起") { assert.equal(now.hl, "on"); continue; }
+    assert.deepEqual(now, { hl: "on", shown: "2/2", painted: flagged }, `highlights after ${step}`);
+  }
+  await page.click('[name="201"] .zhai-badge');
+  assert.deepEqual(await marked(), { hl: "", shown: "", painted: [] });
+  console.log("Highlights requested on a collapsed feed card appear after 阅读全文, survive a re-render, 收起 and expanding again, and a second click removes them.");
 } finally { await browser.close(); }

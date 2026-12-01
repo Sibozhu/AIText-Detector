@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         人乎 · ZhiHuman
 // @namespace    https://sibozhu.github.io/ZhiHuman/
-// @version      0.2.1
+// @version      0.2.2
 // @description  在浏览器本地检测知乎回答的 AI 写作信号
 // @homepageURL  https://sibozhu.github.io/ZhiHuman/
 // @supportURL   https://github.com/Sibozhu/ZhiHuman/issues
@@ -292,49 +292,7 @@ ${st.allow.text}` : "") + (shown ? `
   var idleTip = null;
   var reason = null;
   var hooks = {};
-  var DEBUG = (() => {
-    try {
-      return localStorage.getItem("zhai-debug") === "1";
-    } catch {
-      return false;
-    }
-  })();
-  var T0 = Date.now();
-  var LOG = [];
-  var trace = (what, data) => {
-    if (!DEBUG) return;
-    const line = `[zhai] +${((Date.now() - T0) / 1e3).toFixed(2)}s ${what} ${data ? JSON.stringify(data) : ""}`;
-    LOG.push(line);
-    if (LOG.length > 4e3) LOG.shift();
-    console.log(line);
-  };
-  function exportLog() {
-    const snapshot = [...document.querySelectorAll(".ContentItem")].map((card) => {
-      const b = card.querySelector(`.${BADGE}`);
-      return { ...shape(card), st: brief(states.get(card.dataset.zhaiKey)), inMap: !!cards.get(card.dataset.zhaiKey)?.has(card), badgeState: b?.dataset.state, badgeHl: b?.dataset.hl, shown: b?.dataset.hlShown, label: b?.textContent };
-    });
-    const text = [`url ${location.pathname}`, `port ${!!port} enabled ${enabled} reason ${reason}`, `highlights ${Object.values(HL).map((n) => `${n}=${globalThis.CSS?.highlights?.get(n)?.size ?? "none"}`).join(" ")}`, "", ...LOG, "", "cards now:", ...snapshot.map((x) => JSON.stringify(x))].join("\n");
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-    a.download = "zhai-log.txt";
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5e3);
-  }
-  var brief = (st) => st ? { state: st.state, hl: !!st.hl, scope: st.scope, via: st.via, used: st.used, total: st.total, flagged: st.flagged?.length ?? null } : null;
-  var shape = (card) => ({
-    connected: card.isConnected,
-    key: card.dataset.zhaiKey,
-    rich: [...card.querySelectorAll(".RichContent")].map((r) => `${r.className}|${r.innerText.length}`),
-    collapsed: !!card.querySelector(".RichContent.is-collapsed"),
-    more: !!card.querySelector(".ContentItem-more"),
-    badge: !!card.querySelector(`.${BADGE}`),
-    chars: card.innerText.length
-  });
   function setState(key, st) {
-    if (DEBUG) {
-      const was = states.get(key);
-      if (was?.hl || st.hl) trace("state", { key, from: brief(was), to: brief(st), by: new Error().stack.split("\n").slice(2, 5).map((l) => l.trim().replace(/\(?chrome-extension:\/\/[^/]+\//, "(")).join(" < ") });
-    }
     states.set(key, st);
     for (const el of cards.get(key) ?? []) if (el.isConnected) paint(el, st);
     reportSoon();
@@ -394,11 +352,7 @@ ${st.allow.text}` : "") + (shown ? `
         }
       } else if (m.type === "detail") {
         const st = states.get(m.key);
-        if (!st) {
-          trace("detail reply for an unknown card", { key: m.key });
-          return;
-        }
-        trace("detail reply", { key: m.key, flagged: m.flagged?.length, hl: !!st.hl });
+        if (!st) return;
         setState(m.key, { ...st, ...st.pending ?? {}, pending: null, state: "done", level: m.result.level, result: m.result, flagged: m.flagged });
         if (st.hl) showMarks(m.key);
         pump();
@@ -535,7 +489,6 @@ ${st.allow.text}` : "") + (shown ? `
     if (!key) return;
     let changed = card.dataset.zhaiKey !== key;
     if (changed) {
-      if (DEBUG && card.dataset.zhaiKey) trace("card changed key", { from: card.dataset.zhaiKey, to: key });
       cards.get(card.dataset.zhaiKey)?.delete(card);
       card.dataset.zhaiKey = key;
     }
@@ -543,13 +496,11 @@ ${st.allow.text}` : "") + (shown ? `
     if (!cards.get(key).has(card)) {
       cards.get(key).add(card);
       changed = true;
-      if (DEBUG && states.get(key)?.hl) trace("card registered", { key, elements: cards.get(key).size, card: shape(card) });
     }
     const expanded = isExpanded(card), opened = wasCollapsed.get(key) === true && expanded;
     wasCollapsed.set(key, !expanded);
     const st = states.get(key);
     if (st?.scope === "excerpt" && st.state !== "queued" && st.state !== "running" && isExpanded(card)) {
-      trace("excerpt result dropped after expanding", { key, was: brief(st) });
       dropMarks(key);
       states.delete(key);
       prepare(card);
@@ -565,10 +516,7 @@ ${st.allow.text}` : "") + (shown ? `
     scanTimer = null;
     for (const card of pageCards()) adopt(card);
     for (const [key, set] of cards) {
-      for (const el of set) if (!el.isConnected) {
-        set.delete(el);
-        if (DEBUG && states.get(key)?.hl) trace("card element left the page", { key, left: set.size });
-      }
+      for (const el of set) if (!el.isConnected) set.delete(el);
       if (!set.size) cards.delete(key);
     }
     for (const [key, st] of states) if (st.hl && st.flagged && st.state === "done") applyMarks(key);
@@ -596,18 +544,10 @@ ${st.allow.text}` : "") + (shown ? `
     const st = states.get(key), before = marks.get(key);
     if (!st?.hl || !st.flagged || !globalThis.CSS?.highlights || typeof Highlight !== "function") return 0;
     const roots = [...cards.get(key) ?? []].filter((card) => card.isConnected).map((card) => card.querySelector(".RichContent") ?? card);
-    const indexes = roots.map(textIndex), tried = indexes.map((i) => i.text.length).join();
-    if (before && before.tried === tried && before.ranges.every((r, i) => !r.collapsed && strip(r.toString()).length === before.sizes[i])) return before.ranges.length;
-    if (DEBUG) {
-      const all = [...cards.get(key) ?? []], missing = [];
-      for (const index of indexes) for (const f of st.flagged) {
-        const n = strip(f.text);
-        if (n.length >= 2 && !index.text.includes(n) && missing.length < 3) missing.push(n.slice(0, 40));
-      }
-      trace("search", { key, elements: all.length, cards: all.map(shape), indexed: indexes.map((i) => i.text.length), flagged: st.flagged.length, firstFlagged: strip(st.flagged[0]?.text ?? "").slice(0, 40), missing, textStart: indexes[0]?.text.slice(0, 60) });
-    }
+    const indexes = roots.map(textIndex), nodes = indexes.flatMap((i) => i.nodes), text = indexes.map((i) => i.text).join("\n");
+    if (before && before.text === text && before.nodes.length === nodes.length && before.nodes.every((n, i) => n === nodes[i])) return before.ranges.length;
     dropMarks(key);
-    const ranges = [], sizes = [];
+    const ranges = [];
     for (const index of indexes) {
       let from = 0;
       for (const f of st.flagged) {
@@ -621,13 +561,11 @@ ${st.allow.text}` : "") + (shown ? `
           const r = rangeAt(index, at, needle.length);
           registry(f.level).add(r);
           ranges.push(r);
-          sizes.push(needle.length);
         } catch {
         }
       }
     }
-    marks.set(key, { ranges, sizes, tried });
-    trace("highlighted", { key, found: ranges.length, of: st.flagged.length, registry: Object.values(HL).map((n) => CSS.highlights.get(n)?.size ?? 0) });
+    marks.set(key, { ranges, nodes, text });
     if ((before?.ranges.length ?? 0) !== ranges.length) setState(key, st);
     return ranges.length;
   }
@@ -680,7 +618,6 @@ ${st.allow.text}` : "") + (shown ? `
   }
   function onExpanded(card) {
     const key = card.dataset.zhaiKey, st = states.get(key);
-    trace("expanded", { key, st: brief(st), off: !!st?.off });
     if (!st || st.hl || st.off) return;
     if (st.state === "done") {
       if (st.result.flagged > 0) requestMarks(card);
@@ -688,7 +625,6 @@ ${st.allow.text}` : "") + (shown ? `
   }
   function onBadge(card) {
     const key = card.dataset.zhaiKey, st = states.get(key);
-    trace("badge click", { key, st: brief(st), port: !!port, enabled, card: shape(card), inMap: !!cards.get(key)?.has(card) });
     if (!port || !enabled) {
       Promise.resolve(hooks.openPanel?.()).then((opened) => {
         if (opened === false) hint(key, "\u8BF7\u70B9\u6D4F\u89C8\u5668\u5DE5\u5177\u680F\u91CC\u7684\u300C\u4EBA\u4E4E\u300D\u56FE\u6807");
@@ -715,7 +651,6 @@ ${st.allow.text}` : "") + (shown ? `
     if (!b) {
       const card2 = e.type === "click" && e.target instanceof Element ? e.target.closest(".ContentItem") : null;
       const key = card2?.dataset.zhaiKey;
-      if (DEBUG && card2 && (states.get(key)?.hl || [...states.values()].some((x) => x.hl))) trace("click in a card", { key, hl: !!states.get(key)?.hl, on: `${e.target.tagName}.${String(e.target.className).slice(0, 60)}`, text: e.target.textContent.trim().slice(0, 12), card: shape(card2) });
       if (key && states.get(key)?.hl) for (const ms of [400, 1200, 3e3]) setTimeout(() => {
         if (states.get(key)?.hl && states.get(key).flagged) applyMarks(key);
       }, ms);
@@ -749,40 +684,6 @@ ${st.allow.text}` : "") + (shown ? `
   function startZhihuFeed(openPort, options = {}) {
     openPortFn = openPort;
     hooks = options;
-    if (DEBUG) {
-      trace("diagnostics on", { path: location.pathname });
-      const save = document.createElement("button");
-      save.textContent = "\u4FDD\u5B58\u4EBA\u4E4E\u8BCA\u65AD\u8BB0\u5F55";
-      save.type = "button";
-      save.style.cssText = "position:fixed;left:12px;bottom:12px;z-index:2147483647;padding:8px 12px;border:0;border-radius:6px;background:#b3261e;color:#fff;font:14px sans-serif;cursor:pointer";
-      save.addEventListener("click", (e) => {
-        e.stopPropagation();
-        exportLog();
-      });
-      (document.body ?? document.documentElement).append(save);
-      document.addEventListener("click", (e) => {
-        const t = e.target instanceof Element ? e.target : null, card = t?.closest(".ContentItem");
-        if (card) trace("click", { key: card.dataset.zhaiKey, on: `${t.tagName}.${String(t.className).slice(0, 60)}`, text: t.textContent.trim().slice(0, 12), inBadge: !!t.closest(`.${BADGE}`), st: brief(states.get(card.dataset.zhaiKey)) });
-      }, true);
-      new MutationObserver((list) => {
-        if (![...states.values()].some((x) => x.hl)) return;
-        const seen = /* @__PURE__ */ new Map();
-        for (const m of list) {
-          const el = m.target.nodeType === 1 ? m.target : m.target.parentElement;
-          if (!el || el.closest(`.${BADGE}`)) continue;
-          const describe = (n2) => n2.nodeType === 1 ? `${n2.tagName}.${String(n2.className).slice(0, 50)}${n2.dataset?.zhaiKey ? `[${n2.dataset.zhaiKey}]` : ""}` : "#text";
-          const cardsIn = (nodes) => [...nodes].filter((n2) => n2.nodeType === 1 && (n2.matches(".ContentItem") || n2.querySelector(".ContentItem"))).length;
-          const near2 = el.closest(".ContentItem"), key = near2?.dataset.zhaiKey ?? (cardsIn(m.addedNodes) + cardsIn(m.removedNodes) ? "(card added/removed)" : null);
-          if (!key || near2 && !states.get(key)?.hl) continue;
-          const line = `${m.type} on ${describe(el)} +${[...m.addedNodes].map(describe).join(",").slice(0, 160)} -${[...m.removedNodes].map(describe).join(",").slice(0, 160)}${m.attributeName ? ` @${m.attributeName}=${el.getAttribute(m.attributeName)}` : ""}`;
-          seen.set(`${key} ${line}`, (seen.get(`${key} ${line}`) ?? 0) + 1);
-        }
-        let n = 0;
-        for (const [line, count] of seen) {
-          if (n++ < 40) trace("dom", { change: line, times: count });
-        }
-      }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["class", "data-zhai-key", "name", "data-zop"] });
-    }
     new MutationObserver(() => {
       if (scanTimer == null) scanTimer = setTimeout(scan, 300);
     }).observe(document.documentElement, { childList: true, characterData: true, subtree: true });
