@@ -125,6 +125,9 @@ function paint(card, st) {
   const num = b.querySelector(".zhai-num"), weak = b.querySelector(".zhai-weak"), strong = b.querySelector(".zhai-strong");
   b.dataset.state = st.state; b.dataset.level = st.level ?? ""; b.dataset.scope = st.scope ?? ""; b.dataset.allow = st.allow?.mode ?? "";
   b.dataset.hl = st.hl ? "on" : ""; b.setAttribute("aria-pressed", st.hl ? "true" : "false");
+  // How many of the flagged sentences are highlighted in the page right now (fewer while the card is collapsed).
+  const shown = st.hl && st.flagged ? `${marks.get(card.dataset.zhaiKey)?.ranges.length ?? 0}/${st.flagged.length}` : "";
+  b.dataset.hlShown = shown;
   let pctWeak = 0, pctStrong = 0, label = "", tip = "";
   if (st.state === "done") {
     const r = st.result;
@@ -133,6 +136,7 @@ function paint(card, st) {
     tip = `${r.sents} 句中 ${r.flagged} 句有 AI 信号(强信号 ${r.strong} 句),占已检测文字的 ${r.pct}%。\n整体分类分数 ${r.pAi.toFixed(2)}(阈值 ${r.aiThr.toFixed(2)},${r.pAi >= r.aiThr ? "判为 AI" : "判为人类"})。\n`
       + `${SCOPE_NOTE[st.scope]}${st.total > st.used ? `,只看了前 ${st.used} 字(共 ${st.total} 字)` : `,${st.used} 字`}。\n有 AI 信号不等于确定是 AI 写的。`
       + (st.allow ? `\n${st.allow.text}` : "")
+      + (shown ? `\n已在页面里高亮 ${shown.replace("/", " / ")} 句。` : "")
       + (st.hl ? "\n点击:取消这一条的句子高亮。" : "\n点击:在这一条里高亮有 AI 信号的句子。");
   } else if (st.state === "verified") { label = "已核验"; tip = `${st.allow.text}\n核验名单:${st.allow.link}`; }
   else if (st.state === "queued") { label = "排队"; tip = "等待检测"; }
@@ -281,13 +285,12 @@ function adopt(card) {
   const host = badgeHost(card);
   const key = keyOf(card);
   if (!key) return;
-  const changed = card.dataset.zhaiKey !== key;
-  if (changed) {
-    cards.get(card.dataset.zhaiKey)?.delete(card);
-    card.dataset.zhaiKey = key;
-    if (!cards.has(key)) cards.set(key, new Set());
-    cards.get(key).add(card);
-  }
+  // Membership is checked in the map itself, not by the attribute: the page can detach a card while it
+  // re-renders (expanding does) and put the same element back, attribute and all, after a scan dropped it.
+  let changed = card.dataset.zhaiKey !== key;
+  if (changed) { cards.get(card.dataset.zhaiKey)?.delete(card); card.dataset.zhaiKey = key; }
+  if (!cards.has(key)) cards.set(key, new Set());
+  if (!cards.get(key).has(card)) { cards.get(key).add(card); changed = true; }
   const st = states.get(key);
   // An excerpt-only result is redone once the card has been expanded and the full text is in the page.
   if (st?.scope === "excerpt" && st.state !== "queued" && st.state !== "running" && isExpanded(card)) {
@@ -345,6 +348,7 @@ function applyMarks(key) {
     }
   }
   marks.set(key, { ranges, tried });
+  if ((before?.ranges.length ?? 0) !== ranges.length) setState(key, st); // the badge's tooltip carries the count
   return ranges.length;
 }
 
