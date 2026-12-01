@@ -32,7 +32,7 @@
 
 ## 安装与首次使用
 
-三个渠道都在浏览器里进行检测。首次准备模型需下载约 1.27 GB，少于 200 字会显示「字数不足」。
+三个渠道都在浏览器里进行检测。首次准备模型需下载约 653 MB，少于 200 字会显示「字数不足」。
 
 ### Chrome 扩展
 
@@ -102,6 +102,8 @@ npm test
 `npm run build` 生成可加载的 `dist/`，白名单 `allowlist/entries/` 会编进侧边栏。`npm run site` 在 `_site/` 生成预览。网站从 `main` 的 `docs/` 发布。更新网站或白名单时，维护者运行 `npm run site:docs` 并将生成的文件纳入 PR，合并后 GitHub Pages 会发布。`npm test` 检查白名单的格式与匹配，在 Chrome 中验证问题页逐条检测和滚动加载，并运行哈希与数值转换测试。维护者可运行 `python3 scripts/package.py`，把正式构建打包为 GitHub 发行用的 `release/zhihuman-chrome.zip` 和 Chrome 商店用的 `release/zhihuman-chrome-web-store.zip`。`npm run store:check` 查询商店当前版本并检查商店包能否提交，`npm run store:submit -- --confirm` 上传并送审，凭据的放法见 `scripts/publish-store.mjs` 开头。
 
 遇到问题时，请附 Chrome 版本、扩展版本和复现步骤。 [提交 Issue](https://github.com/Sibozhu/ZhiHuman/issues/new)
+
+更换检测模型时，将新文件发布到 Hugging Face 和魔搭，再更新 `models_ms/` 里的 `model_manifest.json`（各文件的大小、SHA-256 和固定版本的下载地址）、计算图和自检参考。已安装的用户升级后只重新下载哈希有变化的文件，新文件校验通过后才替换旧文件。
 
 运行 `npm run integrations` 可重新生成官网推理页面、油猴脚本和 DSH 安装包。发新版时先更新 `integrations/dsh/package.json` 里的接入版本，再将生成的 `docs/` 提交到项目仓库。
 

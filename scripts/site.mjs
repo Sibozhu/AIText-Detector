@@ -101,7 +101,7 @@ function home() {
       <a class="install-secondary" href="${DSH_FILE}" download>下载 DSH 安装包</a>
     </article>
   </div>
-  <p class="fine install-note">首次准备模型需下载约 1.27 GB。</p>
+  <p class="fine install-note">首次准备模型需下载约 653 MB。</p>
 </section>
 
 <section class="wrap section">
@@ -169,7 +169,7 @@ function chromeGuide() {
   <h2 id="first-use">首次使用</h2>
   <ol>
     <li>在 Chrome 工具栏的扩展程序菜单点<strong>人乎</strong>，打开侧边栏。</li>
-    <li>点击<strong>下载模型</strong>。首次下载约 1.27 GB，转换后占用约 653 MB 浏览器存储。</li>
+    <li>点击<strong>下载模型</strong>。首次下载约 653 MB，校验后保存在浏览器里。</li>
     <li>打开文章，点<strong>检测当前页面</strong>。也可以先选中文字，或把文字粘贴到侧边栏。</li>
   </ol>
 
@@ -208,7 +208,7 @@ function tampermonkeyGuide() {
   <h2>首次使用</h2>
   <ol>
     <li>打开知乎，或刷新已打开的知乎页面。</li>
-    <li>点网页右下角的<strong>人乎</strong>，再点<strong>准备模型</strong>。首次下载约 1.27 GB。</li>
+    <li>点网页右下角的<strong>人乎</strong>，再点<strong>准备模型</strong>。首次下载约 653 MB。</li>
     <li>模型就绪后继续浏览，回答会按条标记。展开折叠卡片可检测更多正文。</li>
   </ol>
   <p>少于 200 字的内容会显示「字数不足」。后续由油猴按其更新设置从同一个脚本地址检查版本。</p>`,
@@ -234,7 +234,7 @@ dsh --profile zhihuman-web`;
   <h2>首次使用</h2>
   <ol>
     <li>打开启动命令给出的 Web 地址，在左侧选<strong>人乎 · ZhiHuman</strong>。</li>
-    <li>点<strong>准备模型</strong>，首次下载约 1.27 GB。</li>
+    <li>点<strong>准备模型</strong>，首次下载约 653 MB。</li>
     <li>粘贴至少 200 字，点<strong>检测文字</strong>。面板会标出检测到 AI 写作信号的句子。</li>
   </ol>
   <p>检测在浏览器内完成。粘贴的文字和结果留在推理面板。</p>`,

@@ -1,7 +1,7 @@
 import { makeChunks } from "./chunk.js";
 import { sentenceLevel, summarizeChunk } from "./score_summary.js";
 import { initFeed } from "./feed.js";
-import { isPrepared, removeAll } from "./modelstore.js";
+import { modelStatus, removeAll } from "./modelstore.js";
 import { countTextChars, MIN_TEXT_CHARS, shortTextMessage } from "./text_length.js";
 import { createMatcher, describeMatch } from "./allowlist.js";
 
@@ -32,7 +32,7 @@ const EN_STOP = new Set("the of and to in is that for it with as was on are be t
     : BILINGUAL
     ? `当前模型:${MODEL.name}(3 层 RBT3,中英文)。它的训练数据是知乎、中英文论文、OpenReview 等;抽查中它把一些确定由人写的中文散文和报道也大面积标成了 AI,误报明显,请谨慎看待结果。`
     : `当前模型:${MODEL.name}。它只在知乎回答和按句子拼接的人机混写样本上训练和评测,对公众号、新闻、论文等其他文体的准确率没有验证。`);
-  set("foot-net", (REMOTE ? `检测模型不随扩展打包:首次使用时从 Hugging Face 或魔搭下载(约 ${MODEL.downloadMb} MB),校验后保存在浏览器里(约 ${MODEL.storedMb} MB)。` : "")
+  set("foot-net", (REMOTE ? `检测模型不随扩展打包:首次使用时从 Hugging Face 或魔搭下载(约 ${MODEL.downloadMb} MB),校验后保存在浏览器里。` : "")
     + "扩展每天最多从项目网站下载一次公开的核验名单,请求里不包含你正在看的网页。除此之外,扩展不发其他网络请求。");
   const foot = document.getElementById("foot-allow");
   if (foot) {
@@ -572,7 +572,9 @@ function modelNowReady() {
   if (mEls.del) mEls.del.hidden = false;
   if (!was) { feed?.setEnabled(feedOn); if (document.body.dataset.state !== "running") setStatus("模型已就绪,可以开始检测。"); }
 }
-const MODEL_PROMPT = `首次使用需要下载检测模型:约 ${MODEL.downloadMb} MB,下载并转换后在浏览器里占约 ${MODEL.storedMb} MB。会自动在 Hugging Face 和魔搭之间选较快的一个,中断后可以续传。`;
+const MODEL_PROMPT = `首次使用需要下载检测模型:约 ${MODEL.downloadMb} MB,校验后保存在浏览器里。会自动在 Hugging Face 和魔搭之间选较快的一个,中断后可以续传。`;
+// A later version can ship a newer model: only the files that changed are downloaded again.
+const updatePrompt = (bytes) => `这个版本更新了检测模型,需要再下载约 ${Math.max(1, Math.round(bytes / 1e6))} MB(只下载有变化的文件)。下载完成前不能检测。`;
 async function downloadModel() {
   modelBusy = true; mEls.go.textContent = "继续下载";
   mEls.note.hidden = true; showModel("准备下载…");
@@ -590,8 +592,10 @@ if (REMOTE) {
     modelReady = false; mEls.del.hidden = true; mEls.go.textContent = "下载模型"; feed.setEnabled(false, "先在扩展侧边栏里下载检测模型");
     showModel(MODEL_PROMPT); setStatus("已删除下载的模型。");
   });
-  fetch(new URL("./models/model_manifest.json", import.meta.url)).then((r) => r.json()).then(isPrepared).then((ok) => {
-    if (ok) { modelReady = true; mEls.del.hidden = false; feed.setEnabled(feedOn); } else showModel(MODEL_PROMPT);
+  fetch(new URL("./models/model_manifest.json", import.meta.url)).then((r) => r.json()).then(modelStatus).then((st) => {
+    if (st.ready) { modelReady = true; mEls.del.hidden = false; feed.setEnabled(feedOn); }
+    else if (st.update) { mEls.go.textContent = "更新模型"; mEls.del.hidden = false; showModel(updatePrompt(st.bytes)); }
+    else showModel(MODEL_PROMPT);
   }).catch(() => showModel(MODEL_PROMPT));
 }
 
