@@ -164,7 +164,14 @@ let port = null, enabled = true, idleTip = null, reason = null, hooks = {};
 // reload. Lines start with [zhai] in that console.
 const DEBUG = (() => { try { return localStorage.getItem("zhai-debug") === "1"; } catch { return false; } })();
 const T0 = Date.now();
-const trace = (what, data) => { if (DEBUG) console.log(`[zhai] +${((Date.now() - T0) / 1000).toFixed(2)}s ${what} ${data ? JSON.stringify(data) : ""}`); };
+const LOG = [];
+const trace = (what, data) => { if (!DEBUG) return; const line = `[zhai] +${((Date.now() - T0) / 1000).toFixed(2)}s ${what} ${data ? JSON.stringify(data) : ""}`; LOG.push(line); if (LOG.length > 4000) LOG.shift(); console.log(line); };
+// A button in the corner of the page saves everything traced so far, with the state of every card, as a text file.
+function exportLog() {
+  const snapshot = [...document.querySelectorAll(".ContentItem")].map((card) => { const b = card.querySelector(`.${BADGE}`); return { ...shape(card), st: brief(states.get(card.dataset.zhaiKey)), inMap: !!cards.get(card.dataset.zhaiKey)?.has(card), badgeState: b?.dataset.state, badgeHl: b?.dataset.hl, shown: b?.dataset.hlShown, label: b?.textContent }; });
+  const text = [`url ${location.pathname}`, `port ${!!port} enabled ${enabled} reason ${reason}`, `highlights ${Object.values(HL).map((n) => `${n}=${globalThis.CSS?.highlights?.get(n)?.size ?? "none"}`).join(" ")}`, "", ...LOG, "", "cards now:", ...snapshot.map((x) => JSON.stringify(x))].join("\n");
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" })); a.download = "zhai-log.txt"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+}
 const brief = (st) => (st ? { state: st.state, hl: !!st.hl, scope: st.scope, via: st.via, used: st.used, total: st.total, flagged: st.flagged?.length ?? null } : null);
 const shape = (card) => ({ connected: card.isConnected, key: card.dataset.zhaiKey, rich: [...card.querySelectorAll(".RichContent")].map((r) => `${r.className}|${r.innerText.length}`),
   collapsed: !!card.querySelector(".RichContent.is-collapsed"), more: !!card.querySelector(".ContentItem-more"), badge: !!card.querySelector(`.${BADGE}`), chars: card.innerText.length });
@@ -440,7 +447,14 @@ function tryConnect(force = false) {
 export function startZhihuFeed(openPort, options = {}) {
   openPortFn = openPort; hooks = options;
   if (DEBUG) {
-    console.log("[zhai] diagnostics on", location.pathname);
+    trace("diagnostics on", { path: location.pathname });
+    const save = document.createElement("button");
+    save.textContent = "保存人乎诊断记录"; save.type = "button";
+    save.style.cssText = "position:fixed;left:12px;bottom:12px;z-index:2147483647;padding:8px 12px;border:0;border-radius:6px;background:#b3261e;color:#fff;font:14px sans-serif;cursor:pointer";
+    save.addEventListener("click", (e) => { e.stopPropagation(); exportLog(); });
+    (document.body ?? document.documentElement).append(save);
+    // Every click that lands in a card, as the page sees it.
+    document.addEventListener("click", (e) => { const t = e.target instanceof Element ? e.target : null, card = t?.closest(".ContentItem"); if (card) trace("click", { key: card.dataset.zhaiKey, on: `${t.tagName}.${String(t.className).slice(0, 60)}`, text: t.textContent.trim().slice(0, 12), inBadge: !!t.closest(`.${BADGE}`), st: brief(states.get(card.dataset.zhaiKey)) }); }, true);
     // What the page does to a card that has highlights requested.
     new MutationObserver((list) => {
       if (![...states.values()].some((x) => x.hl)) return;
