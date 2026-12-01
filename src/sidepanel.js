@@ -45,6 +45,13 @@ const EN_STOP = new Set("the of and to in is that for it with as was on are be t
 
 let worker = null, ready = null, engine = null, aiThr = null, tokThr = null, modelName = "";
 let fallbackBackend = null; // set to "wasm" after the GPU backend fails at run time
+let noHalf = false; // set after the float16 graph fails at run time: the GPU is tried again with the float32 graph first
+// What to change before the model is loaded again after a backend failure. Returns a note for the status line.
+function stepDown() {
+  if (engine?.backend !== "webgpu") return "";
+  if (engine.half) { noHalf = true; return "(改用单精度计算)"; }
+  fallbackBackend = "wasm"; return "(改用 CPU)";
+}
 let jobSeq = 0, job = null;
 let runSeq = 0;      // bumped whenever a run is started or abandoned; stale async steps check it
 let scoring = false; // true while the worker is working through the current job
@@ -63,7 +70,7 @@ function setBusy(busy) {
 }
 
 function describeEngine(info) {
-  const where = info.backend === "webgpu" ? "显卡(WebGPU)" : `CPU(WASM,${info.threads} 线程)`;
+  const where = info.backend === "webgpu" ? `显卡(WebGPU${info.half ? ",半精度" : ""})` : `CPU(WASM,${info.threads} 线程)`;
   return `${modelName} · 本机推理:${where} · 加载 ${(info.loadMs / 1000).toFixed(1)} 秒` + (info.note ? ` · ${info.note}` : "");
 }
 
@@ -98,7 +105,7 @@ function startWorker() {
         reject(Object.assign(new Error(m.message), { code: m.code }));
       } else if (feed?.onWorkerMessage(m)) {
         // A list-badge job hit a backend failure: reload the model, on the CPU if the GPU was in use.
-        if (m.type === "error" && m.fatal) { if (engine?.backend === "webgpu") fallbackBackend = "wasm"; resetWorker(); }
+        if (m.type === "error" && m.fatal) { stepDown(); resetWorker(); }
       } else onJobMessage(m);
     });
     w.addEventListener("error", (e) => {
@@ -112,7 +119,7 @@ function startWorker() {
     });
   });
   ready.catch(() => { if (w === worker) resetWorker(); });
-  w.postMessage({ type: "init", forceBackend: fallbackBackend ?? params.get("backend"), allowDownload: modelBusy, prefer: document.getElementById("model-src")?.value || null, testSources: TEST_SOURCES });
+  w.postMessage({ type: "init", forceBackend: fallbackBackend ?? params.get("backend"), noHalf: noHalf || params.get("half") === "0", allowDownload: modelBusy, prefer: document.getElementById("model-src")?.value || null, testSources: TEST_SOURCES });
   return ready;
 }
 
@@ -330,10 +337,9 @@ function onJobMessage(m) {
   } else if (m.type === "error") {
     scoring = false; renderSummary(true);
     if (m.fatal) {
-      const wasGpu = engine?.backend === "webgpu";
+      const next = stepDown();
       resetWorker();
-      if (wasGpu) fallbackBackend = "wasm";
-      finish(`检测中断:${m.message}。推理引擎已重置,再点一次「检测」会重新加载模型${wasGpu ? "(改用 CPU)" : ""}。`, true);
+      finish(`检测中断:${m.message}。推理引擎已重置,再点一次「检测」会重新加载模型${next}。`, true);
     } else finish(`检测中断:${m.message}`, true);
   }
 }

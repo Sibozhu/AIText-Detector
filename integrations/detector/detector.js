@@ -9,7 +9,7 @@ const zhihu = new URLSearchParams(location.search).get("mode") === "zhihu";
 const el = (id) => document.getElementById(id);
 const prepare = el("prepare"), progress = el("progress"), modelStatus = el("model-status");
 const form = el("paste"), check = el("check"), scoreStatus = el("score-status"), results = el("results");
-let worker, thresholds, job, seq = 0, allowlist, forceBackend;
+let worker, thresholds, job, seq = 0, allowlist, forceBackend, noHalf = false;
 
 el("browse").hidden = !zhihu;
 form.hidden = zhihu;
@@ -41,7 +41,8 @@ if (zhihu && window.parent !== window) {
 }
 
 function resetModel(message) {
-  if (thresholds?.backend === "webgpu") forceBackend = "wasm";
+  // After a failure on the GPU: first leave the float16 graph, then leave the GPU.
+  if (thresholds?.half) noHalf = true; else if (thresholds?.backend === "webgpu") forceBackend = "wasm";
   thresholds = null;
   worker?.terminate();
   worker = null;
@@ -66,7 +67,7 @@ prepare.addEventListener("click", async () => {
     worker = new Worker(new URL("worker.js", import.meta.url), { type: "module" });
     worker.addEventListener("message", ({ data }) => onWorkerMessage(data));
     worker.addEventListener("error", () => resetModel("推理线程启动失败。请使用较新的 Chrome 后重试。"));
-    worker.postMessage({ type: "init", allowDownload: true, forceBackend });
+    worker.postMessage({ type: "init", allowDownload: true, forceBackend, noHalf });
   } catch (error) {
     resetModel(error.message);
   }
@@ -80,8 +81,8 @@ function onWorkerMessage(message) {
     return;
   }
   if (message.type === "ready") {
-    const { aiThreshold: ai, tokenThreshold: token, strongThreshold: strong, info: { backend } } = message;
-    thresholds = { ai, token, strong, backend };
+    const { aiThreshold: ai, tokenThreshold: token, strongThreshold: strong, info: { backend, half } } = message;
+    thresholds = { ai, token, strong, backend, half };
     progress.hidden = true;
     modelStatus.textContent = `模型就绪（${backend === "webgpu" ? "WebGPU" : "CPU"}）`;
     feed.setEnabled(true);

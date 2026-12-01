@@ -45,7 +45,7 @@ try {
     cpSync(join(root, name), join(detector, name), { recursive: true });
   }
   mkdirSync(join(detector, "models"));
-  for (const name of ["encoder_graph.onnx", "inference_config.json", "model_manifest.json", "self_check.json"]) {
+  for (const name of ["encoder_graph.onnx", "encoder_graph_fp16.onnx", "inference_config.json", "model_manifest.json", "self_check.json"]) {
     copyFileSync(join(root, "models_ms", name), join(detector, "models", name));
   }
   for (const name of ["ort.webgpu.min.mjs", "ort-wasm-simd-threaded.asyncify.mjs", "ort-wasm-simd-threaded.asyncify.wasm"]) {
