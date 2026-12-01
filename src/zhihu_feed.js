@@ -137,7 +137,7 @@ function paint(card, st) {
       + `${SCOPE_NOTE[st.scope]}${st.total > st.used ? `,只看了前 ${st.used} 字(共 ${st.total} 字)` : `,${st.used} 字`}。\n有 AI 信号不等于确定是 AI 写的。`
       + (st.allow ? `\n${st.allow.text}` : "")
       + (shown ? `\n已在页面里高亮 ${shown.replace("/", " / ")} 句。` : "")
-      + (st.hl ? "\n点击:取消这一条的句子高亮。" : "\n点击:在这一条里高亮有 AI 信号的句子。");
+      + (st.hl ? "\n点击:取消这一条的句子高亮。" : "\n展开全文时会高亮有 AI 信号的句子,也可以点这里。");
   } else if (st.state === "verified") { label = "已核验"; tip = `${st.allow.text}\n核验名单:${st.allow.link}`; }
   else if (st.state === "queued") { label = "排队"; tip = "等待检测"; }
   else if (st.state === "running") { label = "检测中"; tip = "正在检测"; }
@@ -211,7 +211,14 @@ function connect(openPort) {
       const st = states.get(m.key);
       if (st) { setState(m.key, { ...st, ...(m.mode === "verified" ? { state: "verified" } : {}), allow: { mode: m.mode, text: m.text, link: m.link } }); if (m.mode === "verified") pump(); }
     }
-    else if (m.type === "result") { const st = states.get(m.key); if (st) setState(m.key, { ...st, state: "done", level: m.result.level, result: m.result }); pump(); }
+    else if (m.type === "result") {
+      const st = states.get(m.key);
+      if (st) {
+        setState(m.key, { ...st, state: "done", level: m.result.level, result: m.result });
+        if (st.want && m.result.flagged > 0) { const card = [...(cards.get(m.key) ?? [])].find((c) => c.isConnected && isExpanded(c)); if (card) requestMarks(card); }
+      }
+      pump();
+    }
     else if (m.type === "skip") { const st = states.get(m.key); if (st) setState(m.key, { ...st, state: "skip", label: m.label, tip: m.tip }); pump(); }
     else if (m.type === "error") { const st = states.get(m.key); if (st) { dropMarks(m.key); setState(m.key, { ...st, state: "error", tip: m.message, hl: null, pending: null }); } pump(); }
   });
@@ -281,6 +288,7 @@ const near = new IntersectionObserver((entries) => {
   for (const e of entries) if (e.isIntersecting) { near.unobserve(e.target); prepare(e.target); }
 }, { rootMargin: "600px 0px 1200px 0px" });
 
+const wasCollapsed = new Map(); // item key -> whether its card was collapsed at the last scan (the page may swap the element)
 function adopt(card) {
   const host = badgeHost(card);
   const key = keyOf(card);
@@ -291,12 +299,16 @@ function adopt(card) {
   if (changed) { cards.get(card.dataset.zhaiKey)?.delete(card); card.dataset.zhaiKey = key; }
   if (!cards.has(key)) cards.set(key, new Set());
   if (!cards.get(key).has(card)) { cards.get(key).add(card); changed = true; }
+  // Collapsed last time and expanded now: the reader opened it.
+  const expanded = isExpanded(card), opened = wasCollapsed.get(key) === true && expanded;
+  wasCollapsed.set(key, !expanded);
   const st = states.get(key);
   // An excerpt-only result is redone once the card has been expanded and the full text is in the page.
   if (st?.scope === "excerpt" && st.state !== "queued" && st.state !== "running" && isExpanded(card)) {
-    dropMarks(key); states.delete(key); prepare(card); return;
+    dropMarks(key); states.delete(key); prepare(card); if (opened) onExpanded(card); return;
   }
   if (changed || !host.querySelector(`:scope > .${BADGE}`)) paint(card, st ?? { state: "idle" });
+  if (opened) onExpanded(card);
   if (!st) near.observe(card);
 }
 
@@ -373,6 +385,28 @@ function showMarks(key) {
   else if (n === 0) hint(key, "没能在页面里找到被标记的句子");
 }
 
+// Ask for a card's flagged sentences and show them. The badge covered the start of the text; if there is more,
+// it is scored further first.
+function requestMarks(card) {
+  const key = card.dataset.zhaiKey, st = states.get(key);
+  if (!st || st.state !== "done" || !port || !enabled) return;
+  const full = readCard(card, DETAIL_MAX);
+  if (st.flagged && (!full || full.used <= st.used)) { setState(key, { ...st, hl: true, want: false }); showMarks(key); return; }
+  if (!full) return;
+  setState(key, { ...st, hl: true, want: false, state: "running", sentAt: Date.now(), pending: { scope: full.scope, via: full.via, used: full.used, total: full.total } });
+  try { port.postMessage({ type: "detail", key, paragraphs: full.paragraphs, meta: st.meta }); } catch { setState(key, { ...st, hl: null }); }
+}
+
+// The reader expanded a card (阅读全文): show its flagged sentences without a click on the badge. Not when the
+// badge found none, and not after the reader switched this card's highlights off by hand.
+function onExpanded(card) {
+  const key = card.dataset.zhaiKey, st = states.get(key);
+  if (!st || st.hl || st.off) return;
+  if (st.state === "done") { if (st.result.flagged > 0) requestMarks(card); }
+  // Not scored yet: do it when the result arrives.
+  else if (st.state === "idle" || st.state === "queued" || st.state === "running") setState(key, { ...st, want: true });
+}
+
 function onBadge(card) {
   const key = card.dataset.zhaiKey, st = states.get(key);
   if (!port || !enabled) {
@@ -381,15 +415,11 @@ function onBadge(card) {
     return;
   }
   if (!st) return;
-  if (st.hl) { dropMarks(key); setState(key, { ...st, hl: null }); return; }
+  if (st.hl) { dropMarks(key); setState(key, { ...st, hl: null, off: true }); return; }
   if (st.state === "queued" || st.state === "running" || st.state === "idle") { hint(key, "检测完成后再点,可以高亮句子"); return; }
   if (st.state !== "done") return;
-  // The badge covered the start of the text. If there is more, score further before highlighting.
-  const full = readCard(card, DETAIL_MAX);
-  if (st.flagged && (!full || full.used <= st.used)) { setState(key, { ...st, hl: true }); showMarks(key); return; }
-  if (!full) return;
-  setState(key, { ...st, hl: true, state: "running", sentAt: Date.now(), pending: { scope: full.scope, via: full.via, used: full.used, total: full.total } });
-  try { port.postMessage({ type: "detail", key, paragraphs: full.paragraphs, meta: st.meta }); } catch { setState(key, { ...st, hl: null }); }
+  setState(key, { ...st, off: false });
+  requestMarks(card);
 }
 function badgeEvent(e) {
   const b = e.target instanceof Element ? e.target.closest(`.${BADGE}`) : null;

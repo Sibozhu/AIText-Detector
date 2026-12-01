@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         人乎 · ZhiHuman
 // @namespace    https://sibozhu.github.io/ZhiHuman/
-// @version      0.2.1
+// @version      0.2.2
 // @description  在浏览器本地检测知乎回答的 AI 写作信号
 // @homepageURL  https://sibozhu.github.io/ZhiHuman/
 // @supportURL   https://github.com/Sibozhu/ZhiHuman/issues
@@ -253,7 +253,7 @@
 ${SCOPE_NOTE[st.scope]}${st.total > st.used ? `,\u53EA\u770B\u4E86\u524D ${st.used} \u5B57(\u5171 ${st.total} \u5B57)` : `,${st.used} \u5B57`}\u3002
 \u6709 AI \u4FE1\u53F7\u4E0D\u7B49\u4E8E\u786E\u5B9A\u662F AI \u5199\u7684\u3002` + (st.allow ? `
 ${st.allow.text}` : "") + (shown ? `
-\u5DF2\u5728\u9875\u9762\u91CC\u9AD8\u4EAE ${shown.replace("/", " / ")} \u53E5\u3002` : "") + (st.hl ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u6761\u7684\u53E5\u5B50\u9AD8\u4EAE\u3002" : "\n\u70B9\u51FB:\u5728\u8FD9\u4E00\u6761\u91CC\u9AD8\u4EAE\u6709 AI \u4FE1\u53F7\u7684\u53E5\u5B50\u3002");
+\u5DF2\u5728\u9875\u9762\u91CC\u9AD8\u4EAE ${shown.replace("/", " / ")} \u53E5\u3002` : "") + (st.hl ? "\n\u70B9\u51FB:\u53D6\u6D88\u8FD9\u4E00\u6761\u7684\u53E5\u5B50\u9AD8\u4EAE\u3002" : "\n\u5C55\u5F00\u5168\u6587\u65F6\u4F1A\u9AD8\u4EAE\u6709 AI \u4FE1\u53F7\u7684\u53E5\u5B50,\u4E5F\u53EF\u4EE5\u70B9\u8FD9\u91CC\u3002");
     } else if (st.state === "verified") {
       label = "\u5DF2\u6838\u9A8C";
       tip = `${st.allow.text}
@@ -367,7 +367,13 @@ ${st.allow.text}` : "") + (shown ? `
         }
       } else if (m.type === "result") {
         const st = states.get(m.key);
-        if (st) setState(m.key, { ...st, state: "done", level: m.result.level, result: m.result });
+        if (st) {
+          setState(m.key, { ...st, state: "done", level: m.result.level, result: m.result });
+          if (st.want && m.result.flagged > 0) {
+            const card = [...cards.get(m.key) ?? []].find((c) => c.isConnected && isExpanded(c));
+            if (card) requestMarks(card);
+          }
+        }
         pump();
       } else if (m.type === "skip") {
         const st = states.get(m.key);
@@ -476,6 +482,7 @@ ${st.allow.text}` : "") + (shown ? `
       prepare(e.target);
     }
   }, { rootMargin: "600px 0px 1200px 0px" });
+  var wasCollapsed = /* @__PURE__ */ new Map();
   function adopt(card) {
     const host = badgeHost(card);
     const key = keyOf(card);
@@ -490,14 +497,18 @@ ${st.allow.text}` : "") + (shown ? `
       cards.get(key).add(card);
       changed = true;
     }
+    const expanded = isExpanded(card), opened = wasCollapsed.get(key) === true && expanded;
+    wasCollapsed.set(key, !expanded);
     const st = states.get(key);
     if (st?.scope === "excerpt" && st.state !== "queued" && st.state !== "running" && isExpanded(card)) {
       dropMarks(key);
       states.delete(key);
       prepare(card);
+      if (opened) onExpanded(card);
       return;
     }
     if (changed || !host.querySelector(`:scope > .${BADGE}`)) paint(card, st ?? { state: "idle" });
+    if (opened) onExpanded(card);
     if (!st) near.observe(card);
   }
   var scanTimer = null;
@@ -533,8 +544,8 @@ ${st.allow.text}` : "") + (shown ? `
     const st = states.get(key), before = marks.get(key);
     if (!st?.hl || !st.flagged || !globalThis.CSS?.highlights || typeof Highlight !== "function") return 0;
     const roots = [...cards.get(key) ?? []].filter((card) => card.isConnected).map((card) => card.querySelector(".RichContent") ?? card);
-    const indexes = roots.map(textIndex), tried = indexes.map((i) => i.text.length).join();
-    if (before && before.tried === tried && before.ranges.every((r) => r.startContainer.isConnected)) return before.ranges.length;
+    const indexes = roots.map(textIndex), nodes = indexes.flatMap((i) => i.nodes), text = indexes.map((i) => i.text).join("\n");
+    if (before && before.text === text && before.nodes.length === nodes.length && before.nodes.every((n, i) => n === nodes[i])) return before.ranges.length;
     dropMarks(key);
     const ranges = [];
     for (const index of indexes) {
@@ -554,7 +565,7 @@ ${st.allow.text}` : "") + (shown ? `
         }
       }
     }
-    marks.set(key, { ranges, tried });
+    marks.set(key, { ranges, nodes, text });
     if ((before?.ranges.length ?? 0) !== ranges.length) setState(key, st);
     return ranges.length;
   }
@@ -588,6 +599,30 @@ ${st.allow.text}` : "") + (shown ? `
     if (collapsed) hint(key, "\u5C55\u5F00\u5168\u6587\u540E\u4F1A\u663E\u793A\u5168\u90E8\u53E5\u5B50\u9AD8\u4EAE");
     else if (n === 0) hint(key, "\u6CA1\u80FD\u5728\u9875\u9762\u91CC\u627E\u5230\u88AB\u6807\u8BB0\u7684\u53E5\u5B50");
   }
+  function requestMarks(card) {
+    const key = card.dataset.zhaiKey, st = states.get(key);
+    if (!st || st.state !== "done" || !port || !enabled) return;
+    const full = readCard(card, DETAIL_MAX);
+    if (st.flagged && (!full || full.used <= st.used)) {
+      setState(key, { ...st, hl: true, want: false });
+      showMarks(key);
+      return;
+    }
+    if (!full) return;
+    setState(key, { ...st, hl: true, want: false, state: "running", sentAt: Date.now(), pending: { scope: full.scope, via: full.via, used: full.used, total: full.total } });
+    try {
+      port.postMessage({ type: "detail", key, paragraphs: full.paragraphs, meta: st.meta });
+    } catch {
+      setState(key, { ...st, hl: null });
+    }
+  }
+  function onExpanded(card) {
+    const key = card.dataset.zhaiKey, st = states.get(key);
+    if (!st || st.hl || st.off) return;
+    if (st.state === "done") {
+      if (st.result.flagged > 0) requestMarks(card);
+    } else if (st.state === "idle" || st.state === "queued" || st.state === "running") setState(key, { ...st, want: true });
+  }
   function onBadge(card) {
     const key = card.dataset.zhaiKey, st = states.get(key);
     if (!port || !enabled) {
@@ -600,7 +635,7 @@ ${st.allow.text}` : "") + (shown ? `
     if (!st) return;
     if (st.hl) {
       dropMarks(key);
-      setState(key, { ...st, hl: null });
+      setState(key, { ...st, hl: null, off: true });
       return;
     }
     if (st.state === "queued" || st.state === "running" || st.state === "idle") {
@@ -608,19 +643,8 @@ ${st.allow.text}` : "") + (shown ? `
       return;
     }
     if (st.state !== "done") return;
-    const full = readCard(card, DETAIL_MAX);
-    if (st.flagged && (!full || full.used <= st.used)) {
-      setState(key, { ...st, hl: true });
-      showMarks(key);
-      return;
-    }
-    if (!full) return;
-    setState(key, { ...st, hl: true, state: "running", sentAt: Date.now(), pending: { scope: full.scope, via: full.via, used: full.used, total: full.total } });
-    try {
-      port.postMessage({ type: "detail", key, paragraphs: full.paragraphs, meta: st.meta });
-    } catch {
-      setState(key, { ...st, hl: null });
-    }
+    setState(key, { ...st, off: false });
+    requestMarks(card);
   }
   function badgeEvent(e) {
     const b = e.target instanceof Element ? e.target.closest(`.${BADGE}`) : null;
