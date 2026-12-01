@@ -225,6 +225,7 @@ function renderPending(chunks) {
   }));
 }
 
+const FOLD_AT = 5, FOLD_KEEP = 3; // a chunk with more flagged sentences than FOLD_AT shows FOLD_KEEP of them until opened
 function renderChunk(i, r) {
   const li = els.list.children[i];
   if (!li) return;
@@ -246,6 +247,15 @@ function renderChunk(i, r) {
       p.append(sc, text.slice(x.s, x.e).trim());
       p.title = `${LABEL[lv]}:这句话里各 token 的平均 AI 概率 ${x.mean.toFixed(2)}`;
       box.append(p);
+    }
+    // A long list is folded to its first sentences; the rest opens in place.
+    if (box.children.length > FOLD_AT) {
+      box.classList.add("folded");
+      const more = document.createElement("button"); more.type = "button"; more.className = "link more-sents";
+      const label = () => { more.textContent = box.classList.contains("folded") ? `展开其余 ${box.querySelectorAll(".sent").length - FOLD_KEEP} 句` : "收起"; };
+      more.addEventListener("click", (e) => { e.stopPropagation(); box.classList.toggle("folded"); label(); });
+      more.addEventListener("keydown", (e) => e.stopPropagation());
+      label(); box.append(more);
     }
     li.querySelector(".preview").replaceWith(box);
   }
