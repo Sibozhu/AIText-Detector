@@ -16,11 +16,15 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-238636" alt="MIT 许可证"></a>
 </p>
 
+<div align="center">
+
 | 渠道 | 适合 | 安装入口 |
 | --- | --- | --- |
 | **Chrome 扩展** | 检测网页、选区和知乎 | [**从 Chrome 商店安装**](https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio) |
 | **油猴（Tampermonkey）** | 已装油猴，刷知乎时逐条标记 | [**查看脚本导入步骤**](#油猴) |
 | **DSH Web** | 在 DSH 面板检测粘贴文字 | [**查看 DSH 安装命令**](#dsh-web) |
+
+</div>
 
 <p align="center"><img src="docs/zhihu-hero.jpg" width="900" alt="注意力很贵，不如留给人写的文字。人乎在知乎列表的每个标题旁显示 AI 写作信号的标记，并在回答正文里逐句高亮"></p>
 
