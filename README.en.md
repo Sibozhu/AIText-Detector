@@ -56,7 +56,7 @@ Chrome automatically updates the store version. [Full Chrome guide (Chinese)](ht
 3. A welcome page opens after installation: select **打开侧边栏并下载** (Open the sidebar and download). You can also click the **ZhiHuman** toolbar icon and select **下载模型** (Download model) in the sidebar.
 4. Check a page, a selection, or pasted text. On Zhihu, badges appear beside answers.
 
-The Firefox build is not on addons.mozilla.org yet. A temporary add-on has to be loaded again (step 2) after Firefox restarts; the downloaded model is kept. Inference runs on a single CPU thread and is slower than the GPU path in Chrome. Clicking a 下载模型 or 未检测 badge on Zhihu cannot open the sidebar: click the toolbar icon instead.
+The Firefox build is not on addons.mozilla.org yet. A temporary add-on has to be loaded again (step 2) after Firefox restarts; the downloaded model is kept. Inference runs on a single CPU thread and is slower than the GPU path in Chrome. Clicking a 下载模型 or 未检测 badge on Zhihu cannot open the sidebar: click the toolbar icon instead. [Full Firefox guide (Chinese)](https://sibozhu.github.io/ZhiHuman/install/firefox/)
 
 ### DSH Web
 
