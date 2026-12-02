@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Sibozhu/ZhiHuman/releases/tag/v0.8.0"><img src="https://img.shields.io/badge/Chrome%20Extension-v0.8.0-2ea44f" alt="Chrome extension v0.8.0"></a>
+  <a href="https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio"><img src="https://img.shields.io/chrome-web-store/v/lpipdnncdhocbkjcdcmdbfnfmcbogdio?label=Chrome%20Extension&color=2ea44f" alt="Current version in the Chrome Web Store"></a>
 </p>
 
 <div align="center">
