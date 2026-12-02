@@ -238,6 +238,7 @@ function nearPointer(at) {
   return { x, y };
 }
 function showWindow(at = null) {
+  if (!Number.isFinite(at?.x) || !Number.isFinite(at?.y)) at = null; // only a screen point places the window
   if (!win) createWindow();
   if (!settings.pinned || !savedPlace()) { const { x, y } = at ? nearPointer(at) : underTray(); win.setPosition(x, y); }
   tray?.setTitle("");
@@ -245,7 +246,7 @@ function showWindow(at = null) {
 }
 function toggleWindow() { if (win?.isVisible()) win.hide(); else showWindow(); }
 
-const state = () => ({ pinned: settings.pinned, watch: settings.watch, keys: LABELS, keysOk: shortcutOk, screen: hasHelper(), platform: process.platform });
+const state = () => ({ visible: !!win?.isVisible(), pinned: settings.pinned, watch: settings.watch, keys: LABELS, keysOk: shortcutOk, screen: hasHelper(), platform: process.platform });
 
 // While a menu or dialog of ours is open the popover must not take the lost focus as a click elsewhere.
 async function holding(fn) { holdOpen = true; try { return await fn(); } finally { holdOpen = false; win?.focus(); } }
@@ -254,8 +255,8 @@ function setPinned(on) { settings.pinned = !!on; save(); applyPinned(); }
 // ---- menus: the ⋯ button and a right click on the menu bar icon ----------------------
 function appMenu() {
   return Menu.buildFromTemplate([
-    { label: hasHelper() ? "检测选中的文字" : "检测剪贴板里的文字", accelerator: KEYS.selection, registerAccelerator: false, click: checkSelection },
-    ...(hasHelper() ? [{ label: "框选屏幕上的文字检测", accelerator: KEYS.screen, registerAccelerator: false, click: checkScreen }] : []),
+    { label: hasHelper() ? "检测选中的文字" : "检测剪贴板里的文字", accelerator: KEYS.selection, registerAccelerator: false, click: () => checkSelection() },
+    ...(hasHelper() ? [{ label: "框选屏幕上的文字检测", accelerator: KEYS.screen, registerAccelerator: false, click: () => checkScreen() }] : []),
     { type: "separator" },
     { label: "复制后自动检测", type: "checkbox", checked: settings.watch, click: (item) => { settings.watch = item.checked; save(); applyWatch(); win?.webContents.send("state", state()); } },
     { label: "固定为浮动窗口", type: "checkbox", checked: settings.pinned, click: (item) => setPinned(item.checked) },
@@ -277,7 +278,7 @@ function createTray() {
   if (MAC) icon.setTemplateImage(true);
   tray = new Tray(icon);
   tray.setToolTip(`人乎 · 选中文字后按 ${LABELS.selection} 检测`);
-  tray.on("click", toggleWindow);
+  tray.on("click", () => toggleWindow());
   tray.on("right-click", () => holding(() => tray.popUpContextMenu(appMenu())));
 }
 
@@ -300,8 +301,9 @@ ipcMain.handle("ask-permission", async (_e, which) => {
 });
 
 // ---- lifetime ----------------------------------------------------------------------
-app.on("second-instance", showWindow);
-app.on("activate", showWindow);
+// Electron passes its own arguments (an event, argv, …) to these handlers; none of them is a position.
+app.on("second-instance", () => showWindow());
+app.on("activate", () => showWindow());
 app.on("before-quit", () => { quitting = true; });
 app.on("will-quit", () => globalShortcut.unregisterAll());
 app.on("window-all-closed", () => { /* stays in the menu bar */ });
@@ -314,7 +316,7 @@ app.whenReady().then(() => {
   serve();
   createWindow();
   createTray();
-  shortcutOk = { selection: globalShortcut.register(KEYS.selection, checkSelection), ...(hasHelper() ? { screen: globalShortcut.register(KEYS.screen, checkScreen) } : {}) };
+  shortcutOk = { selection: globalShortcut.register(KEYS.selection, () => checkSelection()), ...(hasHelper() ? { screen: globalShortcut.register(KEYS.screen, () => checkScreen()) } : {}) };
   applyWatch();
   win.webContents.once("did-finish-load", () => win.webContents.send("state", state()));
 });

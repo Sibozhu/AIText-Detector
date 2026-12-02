@@ -43,7 +43,9 @@ async function launch(env) {
   const page = await (await browser.waitForTarget((t) => t.url().startsWith("zhihuman://app/index.html"))).asPage();
   await page.waitForFunction(() => window.__zhDesktop);
   const close = async () => { child.kill(); browser.disconnect().catch(() => {}); await new Promise((r) => setTimeout(r, 300)); };
-  return { page, close, userData };
+  // Opening the app again while it runs (Finder, Launchpad, Spotlight) hands the running copy a system event.
+  const openAgain = () => new Promise((resolve) => spawn(electron, [here], { env: { ...process.env, ZHIHUMAN_USER_DATA: userData, ...env }, stdio: "ignore" }).on("exit", resolve));
+  return { page, close, userData, openAgain };
 }
 // Puppeteer's selector helpers need an extra script world that an attached Electron page does not always get,
 // so everything goes through evaluate.
@@ -113,6 +115,11 @@ try {
   await page.waitForFunction((was) => document.getElementById("btn-pin").getAttribute("aria-pressed") !== was, {}, pinned);
   assert.equal((await page.evaluate(() => window.zhihumanDesktop.state())).pinned, pinned !== "true");
   ok("the pin button switches 总在最前");
+  await page.evaluate(() => window.zhihumanDesktop.hide());
+  await page.waitForFunction(async () => !(await window.zhihumanDesktop.state()).visible, { timeout: 5000 });
+  await app.openAgain();
+  await page.waitForFunction(async () => (await window.zhihumanDesktop.state()).visible, { timeout: 10000 });
+  ok("opening the app again while it runs brings the widget back (the system's event is not taken for a position)");
   await app.close(); app = null;
 
   if (modelDir) {
