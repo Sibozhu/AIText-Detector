@@ -22,6 +22,7 @@
 | **Tampermonkey** | See per-answer badges while browsing Zhihu | [**See how to import the script**](#tampermonkey) |
 | **DSH Web** | Check pasted text in your DSH panel | [**See DSH install commands**](#dsh-web) |
 | **Firefox** | Check web pages, selections, and Zhihu | [**See Firefox install steps**](#firefox) |
+| **macOS desktop** | Check selected text in any app, or text framed on screen | [**See the desktop app**](#macos-desktop-app) |
 
 </div>
 
@@ -71,6 +72,10 @@ The Firefox build is not on addons.mozilla.org yet. A temporary add-on has to be
 3. Open **人乎 · ZhiHuman** in the DSH Web sidebar. Select **准备模型** (Prepare model), paste text, and select **检测文字** (Check text).
 
 [Full DSH Web guide and package (Chinese)](https://sibozhu.github.io/ZhiHuman/install/dsh/)
+
+### macOS desktop app
+
+A menu bar widget that works outside the browser: select text in any app and press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>D</kbd>, or press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>S</kbd> to frame text on screen (recognised on the Mac). The result opens next to the pointer. It uses the same model; if the browser extension has already downloaded it, the app uses that copy instead of downloading again. For now, run it from source or package it yourself: see [desktop/README.md](desktop/README.md).
 
 ## PDFs and papers
 
