@@ -73,6 +73,24 @@ const lines = (texts, { x = 72, y = 700, lead = 12, size = 10, indentFirst = fal
   assert.deepEqual(paragraphs, [sentence("Body before the references."), sentence("Appendix text after the references.")]);
   ok("the reference list is skipped up to an appendix; equations and table rows are left out");
 }
+{
+  // BERT with BASE set below it is a name: a lowered run stays, joined to the word; a raised mark does not.
+  const [line] = pageLines([run("Both BERT", 72, 700, { eol: false, w: 45 }), run("BASE", 117, 697, { size: 6, eol: false, w: 15 }), run("2", 133, 704, { size: 6, eol: false, w: 3 }),
+    run(" and BERT", 137, 700, { eol: false, w: 45 }), run("LARGE", 182, 697, { size: 6, eol: false, w: 18 }), run(" outperform all systems on all tasks by a margin.", 201, 700)], { height: 792 });
+  assert.equal(line.text, "Both BERTBASE and BERTLARGE outperform all systems on all tasks by a margin.");
+  ok("subscripts stay with the word before them (BERTBASE); superscript marks are still left out");
+}
+{
+  const body = ["Learning widely applicable representations of words has been an active area of research for", "decades, including non-neural and neural methods, and it goes on here until the end of it."];
+  const { paragraphs } = pdfParagraphs([page([
+    run("The Era of 1-bit LLMs:", 150, 725, { size: 18 }),
+    ...lines(["A first paragraph that sits under the title and goes on long enough to be prose of its own,", "and it ends here with a full stop like any other paragraph does."], { y: 700 }),
+    run("2.1 Unsupervised Feature-based Approaches", 72, 660, { w: 200 }),
+    ...lines(body, { y: 648 }),
+  ])]);
+  assert.deepEqual(paragraphs, ["A first paragraph that sits under the title and goes on long enough to be prose of its own, and it ends here with a full stop like any other paragraph does.", body.join(" ")]);
+  ok("a numbered heading on its own line is not glued to the paragraph below it; a large title is left out even when it ends in a colon");
+}
 assert.equal(pdfTitle({ Title: "Microsoft Word - draft_v3.docx" }, null), "draft_v3");
 assert.equal(pdfTitle({ Title: "" }, page([run("A Big Title", 100, 700, { size: 18 }), ...lines(["Some body text that is set in a smaller size than the title is."], { y: 650 })])), "A Big Title");
 ok("the title comes from the PDF's metadata, or else from the largest line at the top of page 1");
@@ -139,6 +157,8 @@ try {
   const latexml = readFileSync(new URL("./latexml-fixture.html", import.meta.url), "utf8");
   server = createServer((req, res) => {
     if (req.url === "/paper.pdf") { res.writeHead(200, { "content-type": "application/pdf" }); res.end(readFileSync(join(scratch, "en.pdf"))); return; }
+    // Served to any origin, as arXiv does: readable from the panel without cookies.
+    if (req.url === "/open.pdf") { res.writeHead(200, { "content-type": "application/pdf", "access-control-allow-origin": "*" }); res.end(readFileSync(join(scratch, "en.pdf"))); return; }
     if (req.url === "/html/2401.00001") { res.writeHead(200, { "content-type": "text/html; charset=utf-8" }); res.end(latexml); return; }
     res.writeHead(404); res.end();
   });
@@ -174,6 +194,14 @@ try {
   assert.deepEqual(out.input.paragraphs, en.paragraphs);
   assert.ok(out.input.notes.includes("参考文献没有检测。"));
   ok("a PDF open in a tab is read by the side panel: the same paragraphs, references skipped, nothing to highlight");
+
+  // Where the tab cannot be scripted (Firefox's PDF viewer) the panel downloads the file itself, from an origin
+  // it has no permission for (localhost was never granted, 127.0.0.1 was).
+  const other = `http://localhost:${server.address().port}`;
+  const read = (u) => panel.evaluate((u) => window.__zhAiDetect.pdfBytesFrom(u).then(String, (e) => `error: ${e.message}`), u);
+  assert.equal(await read(`${other}/open.pdf`), String(readFileSync(join(scratch, "en.pdf")).length));
+  assert.match(await read(`${other}/paper.pdf`), /^error: 无法下载这个 PDF/);
+  ok("the direct download reads a PDF served to any origin (as arXiv serves them), and says so when the site does not allow it");
 
   await panel.evaluate(() => { document.body.dataset.state = ""; });
   const [chooser] = await Promise.all([panel.waitForFileChooser(), panel.click("#btn-pdf")]);

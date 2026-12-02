@@ -12,7 +12,9 @@ const STOP = new Set("the of and to in is that for it with as was on are be this
 // A heading that starts the reference list, and the headings after it that start an appendix.
 const REFS = /^(?:[\dIVX]+\.?\s*)?(?:references(?:\s+and\s+notes)?|bibliography|works\s+cited|literature\s+cited|参考文献|參考文獻)\s*$/iu;
 const APPENDIX = /^(?:appendix|appendices|supplementary|supplemental|附录|附錄)\b|^[A-H](?:\.\d+)*\.?\s+\p{Lu}\p{Ll}+(?:\s+\p{L}+){0,8}$/u;
-const PAGE_NO = /^(?:page\s*)?[-–—]?\s*\d{1,4}\s*[-–—]?(?:\s*(?:of|\/)\s*\d{1,4})?$|^第\s*\d{1,4}\s*页(?:\s*[,，/]?\s*共\s*\d{1,4}\s*页)?$|^[ivxlc]{1,6}$/iu;
+// A numbered section heading on a line of its own: "2.1 Related Work", "A.3 Fine-tuning Procedure", "3 方法".
+const HEADING = /^(?:\d{1,2}(?:\.\d{1,2}){0,3}|[A-H](?:\.\d{1,2}){1,3})\.?\s+[\p{Lu}\p{Script=Han}]/u;
+const PAGE_NO =/^(?:page\s*)?[-–—]?\s*\d{1,4}\s*[-–—]?(?:\s*(?:of|\/)\s*\d{1,4})?$|^第\s*\d{1,4}\s*页(?:\s*[,，/]?\s*共\s*\d{1,4}\s*页)?$|^[ivxlc]{1,6}$/iu;
 const MARGIN = 0.075; // top and bottom share of the page where running headers and footers sit
 // Many CJK PDFs (Word, Chrome's print, some LaTeX fonts) map common characters to radical code points: ⼀ for
 // 一, ⻆ for 角. The model has hardly seen those, so they are folded back. Kangxi radicals have a compatibility
@@ -63,14 +65,15 @@ export function pageLines(items, { height = 792 } = {}) {
 }
 
 function finishLine(l, height) {
-  // The line's size and baseline are those of its longest text; smaller runs raised or lowered off that
-  // baseline are superscripts and subscripts (footnote marks, indices) and are dropped.
+  // The line's size and baseline are those of its longest text; smaller runs raised off that baseline are
+  // superscripts (footnote and affiliation marks) and are dropped. Lowered ones are subscripts, which are part
+  // of a name as often as of a formula (BERT with BASE below it), so they stay, joined to the word before.
   const body = l.runs.filter((r) => r.str.trim()).reduce((a, r) => (r.str.length > a.str.length ? r : a));
   const size = body.size, y = body.y;
   let text = "", end = null;
   for (const r of l.runs) {
     const blank = !r.str.trim();
-    if (!blank && r.size < 0.8 * size && Math.abs(r.y - y) > 0.15 * size) continue;
+    if (!blank && r.size < 0.8 * size && r.y - y > 0.15 * size) continue;
     if (blank) { if (text && !/\s$/.test(text)) text += " "; end = r.x1; continue; }
     // Runs that do not carry their own spaces are joined by their horizontal gap.
     if (text && end != null && !/\s$/.test(text) && !/^\s/.test(r.str) && r.x0 - end > 0.2 * size && !(isCjk(text.at(-1)) && isCjk(r.str[0]))) text += " ";
@@ -179,8 +182,10 @@ export function pdfParagraphs(pages) {
       // The previous line stops well short of its neighbours: the last line of a paragraph.
       const right = Math.max(lines[i - 2]?.page === prev.page ? lines[i - 2].x1 : -Infinity, l.page === prev.page ? l.x1 : -Infinity);
       const short = Number.isFinite(right) && prev.x1 < right - 2 * prev.size;
+      // A short numbered line with no sentence end is a heading set in the body size: the text below starts anew.
+      const heading = short && !ended && prev.text.length < 90 && HEADING.test(prev.text);
       if (sizeJump) brk = true;
-      else if (below) brk = prev.y - l.y > 1.45 * Math.max(lead, 0.9 * l.size) || (indented && (ended || short)) || (short && ended);
+      else if (below) brk = prev.y - l.y > 1.45 * Math.max(lead, 0.9 * l.size) || (indented && (ended || short)) || (short && ended) || heading;
       // A new column or page: the paragraph carries on unless the last one ended and this one starts fresh.
       else brk = ended && (indented || short || !/^\p{Ll}/u.test(l.text));
     }
@@ -204,10 +209,12 @@ export function pdfParagraphs(pages) {
 
   // What is left that is not prose: equations and table rows (few letters, or English without function
   // words), author and address lines, and short fragments without a sentence end (figure labels, headings,
-  // display equations). Tiny type (figure text) is dropped as well.
+  // display equations). Tiny type (figure text) is dropped as well, and so are a few lines set well above the
+  // body size: the title (read separately by pdfTitle) and large headings, even when they end in a colon.
   const paragraphs = kept.filter((p) => {
     const chars = p.text.replace(/\s/g, "").length, ended = END.test(p.text);
     if (!chars || p.size < 0.7 * body) return false;
+    if (p.size >= 1.3 * body && p.lines <= 3) return false;
     if (count(p.text, LETTER) / chars < 0.55) return false;
     if (!ended && (count(p.text, TEXT) < 25 || (p.text.match(WORD) ?? []).length < 8)) return false;
     if (!ended && EMAIL.test(p.text)) return false;

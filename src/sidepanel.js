@@ -561,8 +561,13 @@ async function pdfBytes(tabId, url, viaPage) {
     });
   }
   const cannot = (why) => Object.assign(new Error(`无法下载这个 PDF(${why})。可以先把它保存到电脑,再点「打开 PDF」选择文件。`), { shown: true });
+  // With cookies first, for a PDF behind a login. Without the site's host permission the browser refuses a
+  // request with cookies to a file served to any origin (Access-Control-Allow-Origin: *, as arXiv does), so
+  // one that fails is sent again without them.
   let res;
-  try { res = await fetch(url, { credentials: "include" }); } catch (e) { throw cannot(e?.message ?? e); }
+  try { res = await fetch(url, { credentials: "include" }); } catch {
+    try { res = await fetch(url, { credentials: "omit" }); } catch (e) { throw cannot(e?.message ?? e); }
+  }
   if (!res.ok) throw cannot(`HTTP ${res.status}`);
   if (Number(res.headers.get("content-length")) > PDF_MAX_MB * 1e6) { res.body?.cancel(); throw tooLarge(Number(res.headers.get("content-length"))); }
   const buf = new Uint8Array(await res.arrayBuffer());
@@ -848,4 +853,5 @@ ext.runtime?.onMessage?.addListener((m, _sender, respond) => {
 });
 
 // Test hook: lets an automated test read results without scraping the DOM.
-window.__zhAiDetect = { get lastInput() { return lastInput; }, get allowlist() { return allow; }, get modelReady() { return modelReady; }, get job() { return job; }, get engine() { return engine; }, get thresholds() { return { ai: aiThr, token: tokThr, strong: STRONG }; } };
+// pdfBytesFrom(url) takes the route a PDF tab that cannot be scripted takes (Firefox's viewer) and gives the size read.
+window.__zhAiDetect = { pdfBytesFrom: async (url) => (await pdfBytes(null, url, false)).length, get lastInput() { return lastInput; }, get allowlist() { return allow; }, get modelReady() { return modelReady; }, get job() { return job; }, get engine() { return engine; }, get thresholds() { return { ai: aiThr, token: tokThr, strong: STRONG }; } };
