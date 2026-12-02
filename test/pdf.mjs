@@ -155,10 +155,22 @@ try {
 
   // ---- the extension: a PDF tab, a picked file and an arXiv HTML paper -------------------------------------
   const latexml = readFileSync(new URL("./latexml-fixture.html", import.meta.url), "utf8");
+  // Where the last script request (not the viewer's own load) for /paper.pdf came from: same-origin is the page itself.
+  let pdfFetchedFrom = null;
   server = createServer((req, res) => {
+    if (req.url === "/paper.pdf" && req.headers["sec-fetch-dest"] === "empty") pdfFetchedFrom = req.headers["sec-fetch-site"];
     if (req.url === "/paper.pdf") { res.writeHead(200, { "content-type": "application/pdf" }); res.end(readFileSync(join(scratch, "en.pdf"))); return; }
     // Served to any origin, as arXiv does: readable from the panel without cookies.
     if (req.url === "/open.pdf") { res.writeHead(200, { "content-type": "application/pdf", "access-control-allow-origin": "*" }); res.end(readFileSync(join(scratch, "en.pdf"))); return; }
+    // Pages that show a PDF inside them: a preview page with little text of its own (an iframe, an embed),
+    // the same with the PDF from another site, and an article that also embeds one.
+    const page = (body) => { res.writeHead(200, { "content-type": "text/html; charset=utf-8" }); res.end(`<!doctype html><meta charset="utf-8"><title>Preview</title>${body}`); };
+    const elsewhere = `http://localhost:${server.address().port}`;
+    if (req.url === "/preview.html") { page(`<h1>Paper preview</h1><iframe src="/paper.pdf" width="800" height="600"></iframe>`); return; }
+    if (req.url === "/embed.html") { page(`<embed src="/paper.pdf" type="application/pdf" width="800" height="600">`); return; }
+    if (req.url === "/elsewhere.html") { page(`<h1>Paper preview</h1><iframe src="${elsewhere}/paper.pdf" width="800" height="600"></iframe>`); return; }
+    if (req.url === "/elsewhere-open.html") { page(`<h1>Paper preview</h1><iframe src="${elsewhere}/open.pdf" width="800" height="600"></iframe>`); return; }
+    if (req.url === "/article.html") { page(`<article><h1>What Small Libraries Do</h1>${EN.map((p) => `<p>${p}</p>`).join("")}</article><iframe src="/paper.pdf" width="800" height="600"></iframe>`); return; }
     if (req.url === "/html/2401.00001") { res.writeHead(200, { "content-type": "text/html; charset=utf-8" }); res.end(latexml); return; }
     res.writeHead(404); res.end();
   });
@@ -194,6 +206,28 @@ try {
   assert.deepEqual(out.input.paragraphs, en.paragraphs);
   assert.ok(out.input.notes.includes("参考文献没有检测。"));
   ok("a PDF open in a tab is read by the side panel: the same paragraphs, references skipped, nothing to highlight");
+
+  // A PDF shown inside a page with little text of its own is read instead of the page: from its frame when it
+  // is from the page's site, else downloaded by the panel when its site serves it to any origin.
+  for (const path of ["/preview.html", "/embed.html", "/elsewhere-open.html"]) {
+    pdfFetchedFrom = null;
+    out = await detect(`${origin}${path}`);
+    if (path !== "/elsewhere-open.html") assert.equal(pdfFetchedFrom, "same-origin", `${path}: the file is read inside its frame, not downloaded by the panel`);
+    assert.equal(out.status, "请先下载检测模型(见上方)。", path);
+    assert.equal(out.input.source, "pdf-embed", path);
+    assert.equal(out.input.locatable, false, path);
+    assert.deepEqual(out.input.paragraphs, en.paragraphs, path);
+    assert.equal(out.input.notes[0], "检测的是网页里嵌入的 PDF。", path);
+  }
+  ok("a PDF in an iframe or an embed on a page with little text is read in place of the page, also from another site that serves it to any origin");
+
+  out = await detect(`${origin}/elsewhere.html`);
+  assert.equal(out.status, "这个网页嵌入的 PDF 来自其他网站,扩展没有读取它的权限。可以在新标签页单独打开这个 PDF,再点「检测当前页面」。");
+  out = await detect(`${origin}/article.html`);
+  assert.notEqual(out.input.source, "pdf-embed");
+  assert.match(out.input.paragraphs.join("\n"), /small libraries/i);
+  assert.ok(out.input.notes.includes("这个网页里还嵌入了 PDF,这里只检测了网页上的文字。要检测 PDF,可以在新标签页单独打开它。"));
+  ok("an embedded PDF from a site the extension may not read says to open it in its own tab; an article that also embeds a PDF is checked as an article, with a note");
 
   // Where the tab cannot be scripted (Firefox's PDF viewer) the panel downloads the file itself, from an origin
   // it has no permission for (localhost was never granted, 127.0.0.1 was).

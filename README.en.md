@@ -76,6 +76,8 @@ The Firefox build is not on addons.mozilla.org yet. A temporary add-on has to be
 
 Open a PDF in Chrome (an `arxiv.org/pdf/…` paper, for example), click the ZhiHuman toolbar icon, then **检测当前页面**. The side panel reads the whole file (the first 80 pages, up to 60 MB), rebuilds its paragraphs from the layout, leaves out running heads, page numbers, equations, tables, figure text and the reference list, and scores the rest like an article. Results are shown in the side panel only; nothing is highlighted inside the PDF. Scanned PDFs without a text layer cannot be checked.
 
+A PDF embedded in a web page (a paper's preview page, for example) can be checked too: when the page has under 200 characters of its own, the extension reads the embedded PDF instead. If the PDF comes from another site that does not allow it to be read, open it in its own tab and check it there.
+
 For a PDF on your computer, click **打开 PDF** under the text box or drop the file on the side panel. arXiv's HTML version (`arxiv.org/html/…`) is read as a web page, without authors, equations, tables, footnotes and references, and can be highlighted.
 
 ## Browse Zhihu answers
