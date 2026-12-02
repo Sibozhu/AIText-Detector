@@ -24,6 +24,7 @@
 | **油猴（Tampermonkey）** | 已装油猴，刷知乎时逐条标记 | [**查看脚本导入步骤**](#油猴) |
 | **DSH Web** | 在 DSH 面板检测粘贴文字 | [**查看 DSH 安装命令**](#dsh-web) |
 | **Firefox** | 检测网页、选区和知乎 | [**查看 Firefox 安装步骤**](#firefox) |
+| **macOS 桌面版** | 在任何应用里检测选中的文字，或框选屏幕识别文字 | [**查看桌面版说明**](#macos-桌面版) |
 
 </div>
 
@@ -73,6 +74,10 @@ Firefox 版还没有上架附加组件商店，临时载入的附加组件在重
 3. 在 DSH Web 左侧打开**人乎 · ZhiHuman**，点**准备模型**，再粘贴文字并点击**检测文字**。
 
 [DSH Web 完整指南与安装包](https://sibozhu.github.io/ZhiHuman/install/dsh/)
+
+### macOS 桌面版
+
+菜单栏里的小组件，不限于浏览器：在任何应用里选中文字按 <kbd>⌥</kbd><kbd>⌘</kbd><kbd>D</kbd>，或按 <kbd>⌥</kbd><kbd>⌘</kbd><kbd>S</kbd> 框选屏幕上的文字（本机识别），结果弹在鼠标旁边。用的是同一个模型；装过浏览器扩展并下载过模型的话会直接使用那一份，不再下载。目前从源码运行或自行打包，见 [desktop/README.md](desktop/README.md)。
 
 ## 在讨论页使用
 
