@@ -7,6 +7,8 @@ The extension bundles these runtime dependencies. Each keeps its upstream licens
 | ONNX Runtime Web | MIT | [Microsoft license](LICENSES/ONNX-Runtime-MIT.txt) and [upstream third-party notices](LICENSES/ONNX-Runtime-ThirdPartyNotices.txt) |
 | Hugging Face Tokenizers for JS | Apache-2.0 | [Apache License 2.0](LICENSES/Apache-2.0.txt) |
 | Mozilla Readability | Apache-2.0 | [Readability attribution](LICENSES/Readability.txt) and [Apache License 2.0](LICENSES/Apache-2.0.txt) |
+| PDF.js (`pdfjs-dist`) | Apache-2.0 | [Apache License 2.0](LICENSES/Apache-2.0.txt) |
+| Adobe CMap resources, shipped with PDF.js for CJK PDFs | BSD-3-Clause | [Adobe CMap license](LICENSES/Adobe-CMaps.txt) |
 
 ## Detection model
 
