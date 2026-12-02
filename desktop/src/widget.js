@@ -191,7 +191,7 @@ async function detect(raw, from = { kind: "box" }, { quiet = false } = {}) {
   const chunks = makeChunks(text.split(/\n+/), CHUNK);
   const mine = job = { id: `w${++seq}`, chunks, results: new Array(chunks.length), ms: 0, ...job0 };
   document.body.dataset.state = "running";
-  setBusy(true); setView("result"); els.text.blur();
+  setBusy(true); setView("result"); els.text.blur(); els.text.scrollTop = 0;
   renderText(mine);
   try {
     if (!info) setStatus("加载模型…");

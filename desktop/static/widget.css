@@ -18,8 +18,10 @@
 html, body { height: 100%; }
 body { margin: 0; display: flex; flex-direction: column; background: var(--bg); color: var(--text);
   font: 13px/1.5 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
-/* On macOS the window itself is translucent (vibrancy); the page lets it show through. */
-body.mac { background: transparent; }
+/* On macOS the window itself is translucent (vibrancy); the page keeps a mostly opaque tint over it, as system
+   popovers do, so text and highlights stay legible over any wallpaper. */
+body.mac { background: rgba(246, 246, 248, .78); }
+@media (prefers-color-scheme: dark) { body.mac { background: rgba(30, 30, 32, .8); } }
 button, select, textarea { font: inherit; color: inherit; }
 p { margin: 0; }
 .secondary { color: var(--secondary); }

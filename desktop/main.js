@@ -182,11 +182,26 @@ ipcMain.handle("result", (_e, r) => {
 let win = null, tray = null, quitting = false, shortcutOk = {}, holdOpen = false;
 const SIZE = { width: 360, height: 560 };
 
-function underTray() {
+// Where macOS (or the Windows taskbar) shows our icon, or null while that is not known yet: right after launch the
+// icon has not been laid out and reports a place off every screen.
+function trayBounds() {
   const t = tray?.getBounds();
-  const display = t && t.width ? screen.getDisplayNearestPoint({ x: t.x, y: t.y }) : screen.getPrimaryDisplay();
-  const wa = display.workArea, { width, height } = win ? win.getBounds() : SIZE;
-  if (!t || !t.width) return { x: wa.x + wa.width - width - 12, y: wa.y + 8 };
+  if (!t || !t.width || !t.height) return null;
+  const mid = { x: t.x + t.width / 2, y: t.y + t.height / 2 };
+  const d = screen.getAllDisplays().find((d) => mid.x >= d.bounds.x && mid.x < d.bounds.x + d.bounds.width && mid.y >= d.bounds.y && mid.y < d.bounds.y + d.bounds.height);
+  if (!d) return null;
+  if (MAC && t.y > d.bounds.y + 60) return null; // a macOS menu bar icon sits at the top of its screen
+  return { t, display: d };
+}
+function underTray() {
+  const { width, height } = win ? win.getBounds() : SIZE;
+  const found = trayBounds();
+  if (!found) {
+    // Not known (yet): the top right of the screen the pointer is on, where the menu bar icons are.
+    const wa = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea;
+    return { x: wa.x + wa.width - width - 12, y: wa.y + 8 };
+  }
+  const { t, display } = found, wa = display.workArea;
   const x = Math.min(Math.max(Math.round(t.x + t.width / 2 - width / 2), wa.x + 8), wa.x + wa.width - width - 8);
   // The macOS menu bar is at the top; a Windows taskbar is usually at the bottom.
   const below = t.y < wa.y + wa.height / 2;
@@ -209,7 +224,7 @@ function createWindow() {
   // ZHIHUMAN_MODEL_SOURCES (JSON, as in model_manifest.json) points the model download elsewhere, for tests.
   const sources = process.env.ZHIHUMAN_MODEL_SOURCES;
   win.loadURL(`${ORIGIN}/index.html` + (sources ? `?sources=${encodeURIComponent(sources)}` : ""));
-  win.once("ready-to-show", () => showWindow());
+  win.once("ready-to-show", () => firstShow());
   const remember = () => { if (settings.pinned && !win.isDestroyed()) { settings.bounds = win.getBounds(); save(); } };
   win.on("moved", remember); win.on("resized", remember);
   // A popover goes away when you click elsewhere; a pinned panel stays.
@@ -240,9 +255,16 @@ function nearPointer(at) {
 function showWindow(at = null) {
   if (!Number.isFinite(at?.x) || !Number.isFinite(at?.y)) at = null; // only a screen point places the window
   if (!win) createWindow();
-  if (!settings.pinned || !savedPlace()) { const { x, y } = at ? nearPointer(at) : underTray(); win.setPosition(x, y); }
+  const place = () => { if (!settings.pinned || !savedPlace()) { const { x, y } = at ? nearPointer(at) : underTray(); win.setPosition(x, y); } };
+  place();
   tray?.setTitle("");
   win.show(); win.focus();
+  place(); // macOS may move a window as it is shown; put it back where it belongs
+}
+// At launch, wait (briefly) for the menu bar icon to have a place before the first show.
+async function firstShow() {
+  for (let i = 0; i < 20 && !trayBounds(); i++) await new Promise((r) => setTimeout(r, 50));
+  showWindow();
 }
 function toggleWindow() { if (win?.isVisible()) win.hide(); else showWindow(); }
 
@@ -250,7 +272,8 @@ const state = () => ({ visible: !!win?.isVisible(), pinned: settings.pinned, wat
 
 // While a menu or dialog of ours is open the popover must not take the lost focus as a click elsewhere.
 async function holding(fn) { holdOpen = true; try { return await fn(); } finally { holdOpen = false; win?.focus(); } }
-function setPinned(on) { settings.pinned = !!on; save(); applyPinned(); }
+// Pinning keeps the panel where it is now, until it is dragged elsewhere.
+function setPinned(on) { settings.pinned = !!on; if (on && win) settings.bounds = win.getBounds(); save(); applyPinned(); }
 
 // ---- menus: the ⋯ button and a right click on the menu bar icon ----------------------
 function appMenu() {
@@ -289,6 +312,9 @@ ipcMain.handle("set-pinned", (_e, on) => { setPinned(on); return state(); });
 ipcMain.handle("menu", () => holding(() => new Promise((resolve) => appMenu().popup({ window: win, callback: resolve }))));
 ipcMain.handle("hide", () => win?.hide());
 ipcMain.handle("last-result", () => lastResult); // for tests: what the menu bar shows
+// For tests and bug reports: where the menu bar icon, the window and the displays are.
+ipcMain.handle("geometry", () => ({ tray: tray?.getBounds() ?? null, window: win?.getBounds() ?? null, cursor: screen.getCursorScreenPoint(),
+  displays: screen.getAllDisplays().map((d) => ({ id: d.id, bounds: d.bounds, workArea: d.workArea, scale: d.scaleFactor, primary: d.id === screen.getPrimaryDisplay().id })) }));
 ipcMain.handle("set-watch", (_e, on) => { settings.watch = !!on; save(); applyWatch(); return state(); });
 ipcMain.handle("check-selection", () => checkSelection());
 ipcMain.handle("check-screen", () => checkScreen());

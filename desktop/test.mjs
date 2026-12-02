@@ -115,11 +115,26 @@ try {
   await page.waitForFunction((was) => document.getElementById("btn-pin").getAttribute("aria-pressed") !== was, {}, pinned);
   assert.equal((await page.evaluate(() => window.zhihumanDesktop.state())).pinned, pinned !== "true");
   ok("the pin button switches 总在最前");
+  if (pinned !== "true") {
+    // Pinned where it stands, the panel stays put when a shortcut opens it, instead of following the pointer.
+    const before = await page.evaluate(() => [window.screenX, window.screenY]);
+    await page.evaluate(() => window.zhihumanDesktop.checkSelection());
+    await new Promise((r) => setTimeout(r, 500));
+    assert.deepEqual(await page.evaluate(() => [window.screenX, window.screenY]), before);
+    await click(page, "btn-pin");
+    ok("a pinned panel keeps its place when a shortcut opens it");
+  }
   await page.evaluate(() => window.zhihumanDesktop.hide());
   await page.waitForFunction(async () => !(await window.zhihumanDesktop.state()).visible, { timeout: 5000 });
   await app.openAgain();
   await page.waitForFunction(async () => (await window.zhihumanDesktop.state()).visible, { timeout: 10000 });
   ok("opening the app again while it runs brings the widget back (the system's event is not taken for a position)");
+  const geo = await page.evaluate(() => window.zhihumanDesktop.geometry());
+  if (process.platform === "darwin" && geo.tray?.y < 60) {
+    const { tray: t, window: w } = geo;
+    assert.ok(Math.abs(w.x + w.width / 2 - (t.x + t.width / 2)) <= w.width / 2 && w.y >= t.y + t.height && w.y <= t.y + t.height + 40, `under the icon: ${JSON.stringify(geo)}`);
+    ok("the widget opens right under its menu bar icon");
+  }
   await app.close(); app = null;
 
   if (modelDir) {

@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld("zhihumanDesktop", {
   askPermission: (which) => ipcRenderer.invoke("ask-permission", which === "screen" ? "screen" : "accessibility"),
   reportResult: (r) => ipcRenderer.invoke("result", r),
   lastResult: () => ipcRenderer.invoke("last-result"),
+  geometry: () => ipcRenderer.invoke("geometry"),
   setWatch: (on) => ipcRenderer.invoke("set-watch", !!on),
   onState: (fn) => ipcRenderer.on("state", (_e, s) => fn(s)),
   onCommand: (fn) => ipcRenderer.on("command", (_e, c) => fn(String(c))),
