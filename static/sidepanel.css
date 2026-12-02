@@ -114,3 +114,4 @@ a.link { color: var(--muted); font-size: 12px; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .compose textarea, input.tog, input.tog::after { transition: none; } }
 .chunk .sents.folded .sent:nth-child(n+4) { display: none; }
 .chunk .more-sents { display: block; margin: 6px 0 0; color: var(--accent); }
+body.dropping .compose { border-style: dashed; border-color: var(--accent); background: var(--card); }

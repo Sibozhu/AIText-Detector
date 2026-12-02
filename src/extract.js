@@ -103,6 +103,23 @@ function extractThread(base) {
   return { ...base, title: site.pageTitle() || base.title, source: "thread", sections, paragraphs: sections.flatMap((s) => s.paragraphs) };
 }
 
+// A paper converted from LaTeX by LaTeXML: arXiv's HTML version (arxiv.org/html/…) and ar5iv. The prose
+// without the reference list, tables, display equations, footnotes and author block, which an article
+// extractor keeps. Inline formulas keep their rendered text, not their TeX source.
+const LATEXML_DROP = ".ltx_bibliography, .ltx_authors, .ltx_dates, .ltx_tabular, table, .ltx_equation, .ltx_equationgroup, .ltx_eqn_table,"
+  + " .ltx_note_outer, .ltx_note_mark, .ltx_TOC, .ltx_page_footer, .ltx_page_header, nav, button, annotation, annotation-xml, .ltx_ERROR";
+function extractLatexml(base) {
+  const doc = document.querySelector("article.ltx_document");
+  if (!doc) return null;
+  const clone = doc.cloneNode(true);
+  clone.querySelectorAll(LATEXML_DROP).forEach((el) => el.remove());
+  const paragraphs = linesFromDetached(clone);
+  if (paragraphs.join("").length < 100) return null;
+  markRoot(doc);
+  const title = doc.querySelector(".ltx_title_document")?.textContent.replace(/\s+/g, " ").trim();
+  return { ...base, title: title || base.title, source: "paper", paragraphs, references: !!doc.querySelector(".ltx_bibliography") };
+}
+
 function extract() {
   const r = extractText();
   if (r.source === "selection" || r.list !== undefined) return r;
@@ -110,6 +127,9 @@ function extract() {
 }
 
 function extractText() {
+  // A PDF shown in Chrome's viewer: the text is in the file, not in this page. The side panel reads the
+  // file through pdfOpen/pdfSlice below and parses it itself.
+  if (document.contentType === "application/pdf") return { title: document.title, url: location.href, source: "pdf", pdf: true, paragraphs: [] };
   const selection = window.getSelection?.();
   const sel = String(selection ?? "").trim();
   const base = { title: document.title, url: location.href };
@@ -143,6 +163,8 @@ function extractText() {
   }
   const thread = extractThread(base);
   if (thread) return thread;
+  const paper = extractLatexml(base);
+  if (paper) return paper;
   try {
     const article = new Readability(document.cloneNode(true)).parse();
     if (article?.content) {
@@ -307,4 +329,24 @@ function locateSentence(item, anchor) {
   return true;
 }
 
-globalThis.__zhAiDetectPage = { extract, highlightSentences, clearHighlights, locate, locateSentence };
+// ---- PDF bytes -------------------------------------------------------------
+// The file is fetched here, from the page's own origin with its cookies, so a PDF behind a login reads the
+// same as an open one. It goes to the side panel in base64 slices, since script results are JSON.
+let pdfBytes = null;
+async function pdfOpen(maxBytes) {
+  const res = await fetch(location.href, { credentials: "include" });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const size = Number(res.headers.get("content-length"));
+  if (size > maxBytes) { res.body?.cancel(); return { size, tooLarge: true }; }
+  pdfBytes = new Uint8Array(await res.arrayBuffer());
+  return { size: pdfBytes.length, tooLarge: pdfBytes.length > maxBytes };
+}
+function pdfSlice(from, to) {
+  const part = pdfBytes.subarray(from, to);
+  let bin = "";
+  for (let i = 0; i < part.length; i += 0x8000) bin += String.fromCharCode.apply(null, part.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+function pdfClose() { pdfBytes = null; }
+
+globalThis.__zhAiDetectPage = { extract, highlightSentences, clearHighlights, locate, locateSentence, pdfOpen, pdfSlice, pdfClose };
