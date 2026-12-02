@@ -72,6 +72,12 @@ The Firefox build is not on addons.mozilla.org yet. A temporary add-on has to be
 
 [Full DSH Web guide and package (Chinese)](https://sibozhu.github.io/ZhiHuman/install/dsh/)
 
+## PDFs and papers
+
+Open a PDF in Chrome (an `arxiv.org/pdf/…` paper, for example), click the ZhiHuman toolbar icon, then **检测当前页面**. The side panel reads the whole file (the first 80 pages, up to 60 MB), rebuilds its paragraphs from the layout, leaves out running heads, page numbers, equations, tables, figure text and the reference list, and scores the rest like an article. Results are shown in the side panel only; nothing is highlighted inside the PDF. Scanned PDFs without a text layer cannot be checked.
+
+For a PDF on your computer, click **打开 PDF** under the text box or drop the file on the side panel. arXiv's HTML version (`arxiv.org/html/…`) is read as a web page, without authors, equations, tables, footnotes and references, and can be highlighted.
+
 ## Browse Zhihu answers
 
 The Chrome extension and Tampermonkey show a badge per Zhihu answer. The home feed and search results show badges to the right of card titles. Narrow cards can wrap the badge onto the next line. On question pages, badges are right-aligned below each answer's author row. More answers are queued as you scroll.
@@ -93,6 +99,7 @@ If you have evidence of a false positive, [submit an allowlist request](https://
 - Checked text and results stay in the browser. The Chrome extension uses WebGPU when available and falls back to WASM on the CPU.
 - Model downloads can switch between Hugging Face and ModelScope and resume after an interruption. Chrome verifies the files with SHA-256. You can remove the model from the side panel.
 - The extension includes the allowlist and downloads updates at most once a day. Matching happens locally. Opening the prefilled review form sends the detected page URL and title to GitHub.
+- To check a PDF, the extension requests the file once more from the site that serves it (the same request the browser made to open it) and parses it in the side panel. The file is not sent anywhere else.
 - The toolbar action grants access to the current page. Zhihu badges use permission for `www.zhihu.com`. The extension requests access to other sites when you enable automatic checking on tab switches.
 
 [Privacy policy (Chinese)](https://sibozhu.github.io/ZhiHuman/privacy/)

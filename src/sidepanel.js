@@ -24,10 +24,11 @@ const MODEL = __MODEL__; // filled in at build time from the packaged model's co
 const SITE = __SITE__, REPO = __REPO__; // the project website (GitHub Pages) and repository
 const BILINGUAL = MODEL.kind === "rbt3" || MODEL.kind === "laya3";
 const REMOTE = MODEL.remote === true; // weights are downloaded on first use instead of being packaged
+const PDF_MAX_PAGES = 80, PDF_MAX_MB = 60; // a PDF is read up to this many pages, and not at all past this size
 const EN_STOP = new Set("the of and to in is that for it with as was on are be this by at from or an have not but they which you we his her their has had were been its".split(" "));
 {
   const set = (id, text) => { const el = document.getElementById(id); if (el) { if (text) el.textContent = text; else el.remove(); } };
-  set("input-hint", `选中文字时只检测所选内容。至少需要 ${MIN_TEXT_CHARS} 字才会检测，字数只统计文字和数字。`);
+  set("input-hint", `选中文字时只检测所选内容。在 PDF 上会读取整个文件（最多前 ${PDF_MAX_PAGES} 页）。至少需要 ${MIN_TEXT_CHARS} 字才会检测，字数只统计文字和数字。`);
   set("foot-thr", `模型给每个 token 一个 AI 概率,但单个 token 的边界不准,所以这里按句子取平均:平均值达到 ${MODEL.token.toFixed(3)} 记为弱信号(黄色),达到 ${MODEL.strong.toFixed(2)} 记为强信号(红色)。${MODEL.token.toFixed(3)} 是模型自带的阈值,${MODEL.strong.toFixed(2)} 是本扩展自己定的分界。`);
   set("foot-train", MODEL.kind === "laya3"
     ? `当前模型:${MODEL.name}(中英文)。它的训练数据是知乎、中英文论文、OpenReview 等;模型卡自己说明评测用的知乎数据不是盲测,在其他文体上没有独立验证。「判为 AI」用的是模型卡里的通用阈值 ${MODEL.ai},不是它保存的 ${MODEL.modelAi}(后者在人写文本上的误报率约 8%)。`
@@ -35,7 +36,7 @@ const EN_STOP = new Set("the of and to in is that for it with as was on are be t
     ? `当前模型:${MODEL.name}(3 层 RBT3,中英文)。它的训练数据是知乎、中英文论文、OpenReview 等;抽查中它把一些确定由人写的中文散文和报道也大面积标成了 AI,误报明显,请谨慎看待结果。`
     : `当前模型:${MODEL.name}。它只在知乎回答和按句子拼接的人机混写样本上训练和评测,对公众号、新闻、论文等其他文体的准确率没有验证。`);
   set("foot-net", (REMOTE ? `检测模型不随扩展打包:首次使用时从 Hugging Face 或魔搭下载(约 ${MODEL.downloadMb} MB),校验后保存在浏览器里。` : "")
-    + "扩展每天最多从项目网站下载一次公开的核验名单,请求里不包含你正在看的网页。除此之外,扩展不发其他网络请求。");
+    + "扩展每天最多从项目网站下载一次公开的核验名单,请求里不包含你正在看的网页。检测 PDF 时会向 PDF 所在的网站再请求一次这个文件。除此之外,扩展不发其他网络请求。");
   const foot = document.getElementById("foot-allow");
   if (foot) {
     const a = document.createElement("a"); a.href = new URL("allowlist/", SITE).href; a.target = "_blank"; a.rel = "noopener"; a.textContent = "核验名单";
@@ -55,6 +56,7 @@ function stepDown() {
   fallbackBackend = "wasm"; return "(改用 CPU)";
 }
 let jobSeq = 0, job = null;
+let lastInput = null; // what the last run was about to score, for tests
 let runSeq = 0;      // bumped whenever a run is started or abandoned; stale async steps check it
 let scoring = false; // true while the worker is working through the current job
 const highlightedTabs = new Set();
@@ -311,6 +313,7 @@ function renderSummary(final) {
   else if (job.source !== "zhihu") notes.push("模型只在知乎回答上训练和评测,这类文本上的准确率没有验证。");
   if (job.otherLatin) notes.push("这段文字看起来不是中文或英文,模型没有在其他语言上训练,结果不可靠。");
   if (job.lowHan) notes.push("这段文字里中文比例偏低,模型只适用于中文。");
+  notes.push(...(job.notes ?? []));
   notes.push("有 AI 信号不等于确定是 AI 写的。");
   els.sumScope.textContent = notes.join("");
   if (els.sumReport) {
@@ -387,7 +390,8 @@ function finish(text, isError = false) {
   document.body.dataset.state = isError ? "error" : "done";
 }
 
-const SOURCE_LABEL = { thread: "讨论页里的各条发言", selection: "页面选中的文字", weixin: "公众号正文", zhihu: "知乎回答正文", readability: "自动识别的正文", page: "页面全部文字", paste: "粘贴的文本" };
+const SOURCE_LABEL = { thread: "讨论页里的各条发言", selection: "页面选中的文字", weixin: "公众号正文", zhihu: "知乎回答正文", readability: "自动识别的正文", page: "页面全部文字", paste: "粘贴的文本",
+  paper: "论文正文", pdf: "PDF 正文", "pdf-file": "本地 PDF 文件" };
 
 // A discussion page comes as sections, one per post. Each is chunked on its own so that no chunk mixes two
 // people's writing; posts under the minimum length are left out, as a whole page would be.
@@ -403,7 +407,7 @@ function chunkSections(sections, target) {
   return { chunks, groups, skipped };
 }
 
-async function analyse({ paragraphs, sections = null, title, source, tabId, key, auto, url = null, allow: hit = null }, run) {
+async function analyse({ paragraphs, sections = null, title, source, tabId, key, auto, url = null, allow: hit = null, locatable = tabId != null, notes = [] }, run) {
   if (hit) showAllow(hit, { tabId }); // a reviewed author or site, but this page is newer or undated: say so, then score it
   const chars = countTextChars(paragraphs.join("\n"));
   if (chars < MIN_TEXT_CHARS) {
@@ -434,9 +438,10 @@ async function analyse({ paragraphs, sections = null, title, source, tabId, key,
     const words = joined.toLowerCase().match(/\p{Script=Latin}+/gu) ?? [];
     otherLatin = words.length >= 30 && words.filter((w) => EN_STOP.has(w)).length / words.length < 0.15;
   }
+  lastInput = { title, source, paragraphs, notes, locatable };
   if (REMOTE && !modelReady) { finish(modelBusy ? "模型还在下载,完成后再点一次「检测」。" : "请先下载检测模型(见上方)。", !auto); return; }
   job = { id: ++jobSeq, chunks, results: new Array(chunks.length), hl: new Array(chunks.length), ms: 0, title, source, url: source === "selection" ? null : url,
-    sourceLabel: SOURCE_LABEL[source] ?? source, locatable: tabId != null, tabId, key: source === "selection" ? null : key, lowHan: !BILINGUAL && han / letters < 0.5, otherLatin,
+    sourceLabel: SOURCE_LABEL[source] ?? source, locatable, tabId, key: source === "selection" ? null : key, lowHan: !BILINGUAL && han / letters < 0.5, otherLatin, notes,
     groups: grouped?.groups ?? null, skippedPosts: grouped?.skipped ?? 0 };
   document.body.dataset.state = "running";
   els.summary.hidden = true; els.sumHl.hidden = true;
@@ -469,7 +474,7 @@ function pageErrorText(msg) {
   if (/gallery cannot be scripted|chrome:\/\/|chrome-extension:\/\/|moz-extension:\/\/|edge:\/\/|devtools:\/\/|view-source:|about:/i.test(msg)) {
     return "浏览器内置页面、扩展页面和应用商店页面无法检测。可以把文字复制后粘贴到「粘贴文本检测」里。";
   }
-  if (/file:\/\//i.test(msg)) return "无法读取本地文件页面。请在扩展详情页打开「允许访问文件网址」后重试,或把文字粘贴到「粘贴文本检测」里。";
+  if (/file:\/\//i.test(msg)) return "无法读取本地文件页面。请在扩展详情页打开「允许访问文件网址」后重试;本地 PDF 也可以点「打开 PDF」选择文件。";
   if (/Cannot access|permission|Missing host/i.test(msg)) return "没有读取这个页面的权限。请在该页面上点一下工具栏里的扩展图标,再点「检测当前页面」。";
   return `读取页面失败:${msg}`;
 }
@@ -485,11 +490,21 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
     }
     const tab = await ext.tabs.get(tabId);
     const key = tab.url ? `${tabId}|${tab.url}` : null;
-    await ext.scripting.executeScript({ target: { tabId }, files: ["extract.js"] });
+    // Switching back to a PDF that was already read shows the earlier result instead of reading the file again.
+    const done = auto ? finished.get(key) : null;
+    if (done?.source === "pdf") { restore(done); return; }
+    try {
+      await ext.scripting.executeScript({ target: { tabId }, files: ["extract.js"] });
+    } catch (e) {
+      // Firefox shows PDFs in a viewer no extension can script: read the file from here instead.
+      if (looksLikePdf(tab.url)) { await analysePdf({ tabId, url: tab.url, title: tab.title, key, auto, force, inPage: false }, run); return; }
+      throw e;
+    }
     try { await inPage(tabId, "clearHighlights"); } catch { /* nothing to clear */ }
     highlightedTabs.delete(tabId);
     const result = await inPage(tabId, "extract");
     if (run !== runSeq) return;
+    if (result?.pdf) { await analysePdf({ tabId, url: result.url ?? tab.url, title: result.title || tab.title, key, auto, force, inPage: true }, run); return; }
     if (result?.list !== undefined) {
       const s = feedStats.get(tabId);
       const scope = result.listKind === "question"
@@ -507,12 +522,109 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
       finish("这篇内容在核验名单里,没有运行检测。");
       return;
     }
-    if (!result?.paragraphs?.length) throw new Error("页面上没有找到可检测的正文(PDF 等非网页内容暂不支持)");
-    await analyse({ ...result, tabId, key, auto, allow: hit }, run);
+    if (!result?.paragraphs?.length) throw new Error("页面上没有找到可检测的正文");
+    const notes = result.references ? ["参考文献没有检测。"] : [];
+    if (isArxivAbstract(result.url ?? tab.url)) notes.push("这是 arXiv 的摘要页,只检测了摘要。打开 PDF 或 HTML 全文可以检测整篇论文。");
+    await analyse({ ...result, tabId, key, auto, allow: hit, notes }, run);
   } catch (e) {
-    if (run === runSeq) finish(pageErrorText(String(e?.message ?? e)), !auto);
+    if (run === runSeq) finish(e?.shown || e?.code === "password" || e?.code === "invalid" ? e.message : pageErrorText(String(e?.message ?? e)), !auto);
   }
 }
+
+// ---- PDF ---------------------------------------------------------------------
+const arxivPath = (url, re) => { try { const u = new URL(url); return /(^|\.)arxiv\.org$/.test(u.hostname) && re.test(u.pathname); } catch { return false; } };
+const looksLikePdf = (url) => { try { return /\.pdf$/i.test(new URL(url).pathname) || arxivPath(url, /^\/pdf\//); } catch { return false; } };
+const isArxivAbstract = (url) => arxivPath(url, /^\/abs\//);
+const SLICE = 4 << 20;
+const fromBase64 = (b64) => { const bin = atob(b64), out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; };
+const tooLarge = (bytes) => Object.assign(new Error(`这个 PDF 有 ${Math.round(bytes / 1e6)} MB,超过了 ${PDF_MAX_MB} MB 的上限`), { shown: true });
+
+// The file's bytes: fetched inside the tab (its own origin and cookies) when the page helper runs there,
+// else from here, which works for files served to any origin (arXiv) and, with file access, local files.
+async function pdfBytes(tabId, url, viaPage) {
+  if (viaPage) {
+    try {
+      const { size, tooLarge: big } = await inPage(tabId, "pdfOpen", [PDF_MAX_MB * 1e6]);
+      if (big) throw tooLarge(size);
+      const out = new Uint8Array(size);
+      for (let at = 0; at < size; at += SLICE) out.set(fromBase64(await inPage(tabId, "pdfSlice", [at, Math.min(size, at + SLICE)])), at);
+      inPage(tabId, "pdfClose").catch(() => {});
+      return out;
+    } catch (e) { if (e.shown) throw e; /* fall through to a direct read */ }
+  }
+  if (/^file:/i.test(url)) {
+    // fetch() has no file: scheme; an extension page with file access can still read one with XHR.
+    return new Promise((resolve, reject) => {
+      const x = new XMLHttpRequest(); x.open("GET", url); x.responseType = "arraybuffer";
+      x.onload = () => (x.response?.byteLength ? resolve(new Uint8Array(x.response)) : reject(new Error(`无法读取 ${url}`)));
+      x.onerror = () => reject(new Error(`无法读取 ${url}`)); x.send();
+    });
+  }
+  const cannot = (why) => Object.assign(new Error(`无法下载这个 PDF(${why})。可以先把它保存到电脑,再点「打开 PDF」选择文件。`), { shown: true });
+  let res;
+  try { res = await fetch(url, { credentials: "include" }); } catch (e) { throw cannot(e?.message ?? e); }
+  if (!res.ok) throw cannot(`HTTP ${res.status}`);
+  if (Number(res.headers.get("content-length")) > PDF_MAX_MB * 1e6) { res.body?.cancel(); throw tooLarge(Number(res.headers.get("content-length"))); }
+  const buf = new Uint8Array(await res.arrayBuffer());
+  if (buf.length > PDF_MAX_MB * 1e6) throw tooLarge(buf.length);
+  return buf;
+}
+
+// pdf.js is loaded on first use only (about 2 MB with its worker).
+let pdfModule = null;
+const loadPdfReader = () => (pdfModule ??= import(new URL("./pdfread.js", import.meta.url).href).catch((e) => { pdfModule = null; throw e; }));
+
+// Reads the PDF's text, then scores it like a page. Highlighting is not possible inside a PDF viewer.
+async function readAndAnalysePdf(getBytes, { title, source, tabId = null, key = null, url = null, auto = false, force = false }, run) {
+  setStatus("读取 PDF…");
+  const [bytes, { readPdf }] = await Promise.all([getBytes(), loadPdfReader()]);
+  if (run !== runSeq) return;
+  const doc = await readPdf(bytes, { maxPages: PDF_MAX_PAGES, isCancelled: () => run !== runSeq, onPage: (i, n) => { if (run === runSeq) setStatus(`读取 PDF 第 ${i}/${n} 页…`); } });
+  if (run !== runSeq) return;
+  if (!doc.paragraphs.length) throw Object.assign(new Error("这个 PDF 里没有可以读取的文字,可能是扫描件或图片。"), { shown: true });
+  const hit = force || !url ? null : allow.match({ url });
+  if (hit?.mode === "verified") {
+    showAllow(hit, { tabId, anyway: true }); setBadge(tabId, "✓", "#2f6f3e");
+    finish("这篇内容在核验名单里,没有运行检测。");
+    return;
+  }
+  const notes = [];
+  if (doc.pagesRead < doc.pages) notes.push(`PDF 共 ${doc.pages} 页,只读取了前 ${doc.pagesRead} 页。`);
+  if (doc.references) notes.push("参考文献没有检测。");
+  notes.push("PDF 的正文是按版面还原的,页眉页脚、公式、表格和图里的文字已略过,个别段落可能断开或拼接。");
+  await analyse({ paragraphs: doc.paragraphs, title: doc.title || title, source, tabId, key, auto, url, allow: hit, locatable: false, notes }, run);
+}
+
+async function analysePdf({ tabId, url, title, key, auto, force, inPage: viaPage }, run) {
+  await readAndAnalysePdf(() => pdfBytes(tabId, url, viaPage), { title, source: "pdf", tabId, key, url, auto, force }, run);
+}
+
+// A PDF file the reader picked or dropped on the panel.
+async function analyseFile(file) {
+  if (!file) return;
+  const run = beginRun();
+  try {
+    if (file.size > PDF_MAX_MB * 1e6) throw tooLarge(file.size);
+    await readAndAnalysePdf(async () => new Uint8Array(await file.arrayBuffer()), { title: file.name.replace(/\.pdf$/i, ""), source: "pdf-file" }, run);
+  } catch (e) {
+    if (run === runSeq) finish(e.shown || e.code ? e.message : `读取 PDF 失败:${e?.message ?? e}`, true);
+  }
+}
+const pdfInput = $("pdf-file");
+$("btn-pdf")?.addEventListener("click", () => pdfInput.click());
+pdfInput?.addEventListener("change", () => { const [file] = pdfInput.files; pdfInput.value = ""; analyseFile(file); });
+const isPdfFile = (f) => f && (f.type === "application/pdf" || /\.pdf$/i.test(f.name));
+document.addEventListener("dragover", (e) => { if ([...(e.dataTransfer?.items ?? [])].some((i) => i.kind === "file")) { e.preventDefault(); document.body.classList.add("dropping"); } });
+document.addEventListener("dragleave", (e) => { if (!e.relatedTarget) document.body.classList.remove("dropping"); });
+document.addEventListener("drop", (e) => {
+  document.body.classList.remove("dropping");
+  const files = [...(e.dataTransfer?.files ?? [])];
+  if (!files.length) return; // dropped text goes into the text box as usual
+  e.preventDefault(); // a dropped file would otherwise replace the panel
+  const file = files.find(isPdfFile);
+  if (!file) setStatus("只能拖入 PDF 文件。其他文字可以复制后粘贴到上面的输入框。", true);
+  else if (!els.page.disabled) analyseFile(file);
+});
 
 // ---- follow the active tab ---------------------------------------------------
 const ALL_SITES = { origins: ["<all_urls>"] };
@@ -723,4 +835,4 @@ ext.runtime?.onMessage?.addListener((m, _sender, respond) => {
 });
 
 // Test hook: lets an automated test read results without scraping the DOM.
-window.__zhAiDetect = { get allowlist() { return allow; }, get modelReady() { return modelReady; }, get job() { return job; }, get engine() { return engine; }, get thresholds() { return { ai: aiThr, token: tokThr, strong: STRONG }; } };
+window.__zhAiDetect = { get lastInput() { return lastInput; }, get allowlist() { return allow; }, get modelReady() { return modelReady; }, get job() { return job; }, get engine() { return engine; }, get thresholds() { return { ai: aiThr, token: tokThr, strong: STRONG }; } };

@@ -1,0 +1,200 @@
+// PDF support: rebuilding paragraphs from a PDF's text layer, and reading a PDF tab, a picked PDF file and an
+// arXiv-style HTML paper from the side panel. Runs without the detection model: the panel stops at "download
+// the model" and the test reads what it was about to score.
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import puppeteer from "puppeteer";
+import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { pageInput, pageLines, pdfParagraphs, pdfTitle } from "../src/pdf_text.js";
+
+let passed = 0;
+const ok = (what) => { passed++; console.log("ok  ", what); };
+
+// ---- layout rules on hand-made text runs ----------------------------------------------------------------
+// One run: text at (x, y) in a y-up page, 10 pt unless given, about half an em per character.
+const run = (str, x, y, { size = 10, w, eol = true, rot = 0 } = {}) =>
+  ({ str, width: w ?? str.length * size * 0.5, height: size, hasEOL: eol, transform: rot ? [0, size, -size, 0, x, y] : [size, 0, 0, size, x, y] });
+const page = (items) => ({ width: 612, height: 792, items });
+const lines = (texts, { x = 72, y = 700, lead = 12, size = 10, indentFirst = false } = {}) =>
+  texts.map((t, i) => run(t, x + (indentFirst && i === 0 ? 12 : 0), y - i * lead, { size }));
+
+{
+  const p = page([
+    ...lines(["Transformers changed how we build language models. Their success rests", "on attention, a simple idea that scales well with data and compute and", "lets every token look at every other token in the input sequence directly."], { indentFirst: true }),
+    ...lines(["A second paragraph starts here after a blank gap and an indent, and it goes", "on for a while to describe the task-specific heads that sit on top of a repre-", "sentation shared by every task, which keeps fine-tuning cheap for all of them."], { y: 650, indentFirst: true }),
+    ...lines(["Each representation is shared, and each task-", "specific head is small, so a new task-specific model costs little to train with 1-", "bit weights."], { y: 600, indentFirst: true }),
+  ]);
+  const { paragraphs } = pdfParagraphs([p]);
+  assert.equal(paragraphs.length, 3);
+  assert.match(paragraphs[0], /scales well with data and compute and lets every token/);
+  assert.match(paragraphs[1], /on top of a representation shared by every task/);
+  assert.match(paragraphs[2], /each task-specific head is small, .* with 1-bit weights\.$/);
+  ok("lines join into paragraphs; a paragraph starts after a gap or an indent; repre-|sentation is rejoined, task-|specific and 1-|bit keep their hyphen");
+}
+{
+  const text = [run("arXiv:2401.00001v1 [cs.CL] 1 Jan 2024", 20, 300, { rot: 1 }), run("Attention", 72, 700, { eol: false }), run("1", 117, 704, { size: 6, eol: false, w: 3 }),
+    run(" is what we use throughout this work, as the rest of this paper explains in detail.", 120, 700)];
+  const [line] = pageLines(text, { height: 792 });
+  assert.equal(line.text, "Attention is what we use throughout this work, as the rest of this paper explains in detail.");
+  assert.equal(pageLines(text, { height: 792 }).length, 1);
+  ok("rotated margin text (the arXiv stamp) and raised footnote marks are left out");
+}
+{
+  const body = (n) => lines([`Page ${n} carries body text that goes on long enough to be a paragraph of its own, and it ends here.`], { y: 600 });
+  const pages = [1, 2, 3, 4].map((n) => page([run("Journal of Testing · Vol. 3", 72, 760), ...body(n), run(String(n), 300, 40)]));
+  const { paragraphs } = pdfParagraphs(pages);
+  assert.deepEqual(paragraphs, [1, 2, 3, 4].map((n) => `Page ${n} carries body text that goes on long enough to be a paragraph of its own, and it ends here.`));
+  ok("running headers repeated across pages and bare page numbers are left out");
+}
+{
+  const { paragraphs } = pdfParagraphs([page(lines(["这是一段从版面上还原出来的中文正文，排版时在", "行尾断开，读出来时应当直接接上，中间不加空格。", "第三行也一样，句子到这里结束。"]))]);
+  assert.deepEqual(paragraphs, ["这是一段从版面上还原出来的中文正文，排版时在行尾断开，读出来时应当直接接上，中间不加空格。第三行也一样，句子到这里结束。"]);
+  ok("CJK lines join without a space");
+  const [line] = pageLines([run("⼀条街上的⼈⾛过⻆落，看⻅⻔⼝。", 72, 700)], { height: 792 });
+  assert.equal(line.text, "一条街上的人走过角落，看见门口。");
+  ok("radical code points that PDFs use for common characters (⼀ ⼈ ⻆ ⻅) are folded back; full-width punctuation stays");
+}
+{
+  const sentence = (s) => `${s} This sentence is long enough to count as prose for the filter that drops fragments.`;
+  const p = page([
+    ...lines([sentence("Body before the references.")], { y: 700 }),
+    run("x = y + z (1)", 250, 670),
+    run("Model 0.91 0.88 0.73 0.65 1.2M 340M", 72, 650),
+    run("References", 72, 620, { size: 12 }),
+    ...lines(["[1] A. Author and B. Author. A paper about things, 2020.", "[2] C. Author. Another paper about other things, 2021."], { y: 600 }),
+    run("A Proofs of the Lemmas", 72, 560, { size: 12 }),
+    ...lines([sentence("Appendix text after the references.")], { y: 540 }),
+  ]);
+  const { paragraphs, references } = pdfParagraphs([p]);
+  assert.equal(references, true);
+  assert.deepEqual(paragraphs, [sentence("Body before the references."), sentence("Appendix text after the references.")]);
+  ok("the reference list is skipped up to an appendix; equations and table rows are left out");
+}
+assert.equal(pdfTitle({ Title: "Microsoft Word - draft_v3.docx" }, null), "draft_v3");
+assert.equal(pdfTitle({ Title: "" }, page([run("A Big Title", 100, 700, { size: 18 }), ...lines(["Some body text that is set in a smaller size than the title is."], { y: 650 })])), "A Big Title");
+ok("the title comes from the PDF's metadata, or else from the largest line at the top of page 1");
+
+// ---- PDFs printed by Chrome, read back with pdf.js ---------------------------------------------------------
+const ZH = [
+  "城市的清晨总是从早点摊开始的。蒸笼掀开的一瞬间，白气扑面而来，排队的人缩着脖子，手里攥着零钱，眼睛盯着锅里翻滚的馄饨。摊主一边招呼熟客，一边把刚出锅的油条码在竹筐里，动作快得像是练过很多年。",
+  "我住的那条街上有一家开了二十年的修鞋铺。老板话不多，手上的活却从不含糊。鞋跟磨歪了，他会先看你走路的样子，再决定从哪一边补起。他说鞋子坏在哪里，往往说明人走路的习惯出了什么问题。",
+  "后来街道改造，修鞋铺搬到了菜市场的角落。新的位置更窄，光线也暗，但老顾客还是一个个找了过去。有人拎着皮鞋，有人抱着孩子的书包，排在小板凳前面，像是在等一个不会改变的约定。",
+  "这些年我搬过好几次家，每到一个新的地方，第一件事就是去找附近的早点摊和修鞋铺。它们不起眼，却让一条街有了温度，也让一个外来的人慢慢觉得，这里也可以算作自己的地方。",
+];
+const EN = [
+  "Small libraries in rural towns often do far more than lend books. They host tax clinics in the spring, run reading hours for toddlers on weekday mornings, and keep the only public printer for miles. When a branch closes, the loss is rarely measured in circulation numbers alone.",
+  "We visited nine such branches over two winters and asked the staff what they would protect first if their budget were cut in half. Almost none of them named the collection. Most named a person, a program, or simply the hours during which the doors stayed open.",
+  "This paper describes what we saw, what the staff told us, and how the numbers that funding bodies collect leave out much of the work. We close with a short proposal for counting it, written with the librarians who helped us and tested against their own records.",
+];
+const REFS = ["[1] A. Writer. Counting what libraries do. Library Quarterly, 2019.", "[2] B. Reader and C. Clerk. Rural branches in winter. Journal of Places, 2021."];
+const html = (lang, paras, { columns = 1 } = {}) => `<!doctype html><html lang="${lang}"><meta charset="utf-8"><style>
+  body { margin: 0; font: 11pt/1.6 ${lang === "zh" ? '"PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", sans-serif' : "Georgia, serif"}; }
+  main { column-count: ${columns}; column-gap: 24pt; } p { margin: 0 0 8pt; text-indent: 2em; text-align: justify; }
+  h1 { font-size: 20pt; margin: 0 0 16pt; } h2 { font-size: 13pt; margin: 12pt 0 6pt; }
+</style><h1>${lang === "zh" ? "一条街的温度" : "What Small Libraries Do"}</h1><main>
+${paras.map((p) => `<p>${p}</p>`).join("\n")}
+<h2>${lang === "zh" ? "参考文献" : "References"}</h2>${REFS.map((r) => `<p style="text-indent:0">${r}</p>`).join("")}
+</main>`;
+
+const scratch = mkdtempSync(join(tmpdir(), "zhihuman-pdf-"));
+const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox"] });
+let server;
+try {
+  const printPdf = async (markup, file) => {
+    const p = await browser.newPage();
+    await p.setContent(markup);
+    // Repeat the text so it runs over several pages, each with the same header and a page-number footer.
+    await p.evaluate(() => { const refs = document.querySelector("main h2"), body = [...document.querySelectorAll("main p")].slice(0, -2); for (let i = 0; i < 3; i++) for (const el of body) refs.before(el.cloneNode(true)); });
+    const bytes = await p.pdf({ format: "A4", margin: { top: "60px", bottom: "60px", left: "56px", right: "56px" }, displayHeaderFooter: true,
+      headerTemplate: '<div style="font-size:8px;width:100%;text-align:center">Fixture Press · Volume 1</div>', footerTemplate: '<div style="font-size:8px;width:100%;text-align:center"><span class="pageNumber"></span></div>' });
+    await p.close();
+    writeFileSync(join(scratch, file), bytes);
+    return new Uint8Array(bytes);
+  };
+  const readBack = async (bytes) => {
+    const task = getDocument({ data: bytes.slice(), isEvalSupported: false, verbosity: 0 }), doc = await task.promise;
+    const pages = [];
+    for (let i = 1; i <= doc.numPages; i++) { const pg = await doc.getPage(i); pages.push(pageInput(pg.getViewport({ scale: 1 }), (await pg.getTextContent()).items)); }
+    const { info } = await doc.getMetadata();
+    await task.destroy();
+    return { ...pdfParagraphs(pages), title: pdfTitle(info, pages[0]), pages: pages.length };
+  };
+  const want = (paras) => [...paras, ...paras, ...paras, ...paras];
+
+  const zh = await readBack(await printPdf(html("zh", ZH, { columns: 2 }), "zh.pdf"));
+  assert.ok(zh.pages >= 2, `the Chinese fixture spans pages (${zh.pages})`);
+  assert.deepEqual(zh.paragraphs, want(ZH));
+  assert.equal(zh.references, true);
+  ok(`a two-column Chinese PDF over ${zh.pages} pages reads back paragraph by paragraph, without header, page numbers or references`);
+
+  const en = await readBack(await printPdf(html("en", EN), "en.pdf"));
+  assert.deepEqual(en.paragraphs, want(EN));
+  assert.equal(en.references, true);
+  ok(`an English PDF over ${en.pages} pages reads back paragraph by paragraph`);
+
+  // ---- the extension: a PDF tab, a picked file and an arXiv HTML paper -------------------------------------
+  const latexml = readFileSync(new URL("./latexml-fixture.html", import.meta.url), "utf8");
+  server = createServer((req, res) => {
+    if (req.url === "/paper.pdf") { res.writeHead(200, { "content-type": "application/pdf" }); res.end(readFileSync(join(scratch, "en.pdf"))); return; }
+    if (req.url === "/html/2401.00001") { res.writeHead(200, { "content-type": "text/html; charset=utf-8" }); res.end(latexml); return; }
+    res.writeHead(404); res.end();
+  });
+  await new Promise((r) => server.listen(0, "127.0.0.1", r));
+  const origin = `http://127.0.0.1:${server.address().port}`;
+
+  const id = await browser.installExtension(new URL("../dist", import.meta.url).pathname);
+  const extension = (await browser.extensions()).get(id);
+  const welcome = await browser.waitForTarget((t) => t.url().endsWith("welcome.html"));
+  await (await welcome.asPage()).close();
+  const tab = await browser.newPage();
+  let panel = null;
+  // Click the toolbar icon on the tab (which grants access to it), then 检测当前页面 in the side panel.
+  const detect = async (url) => {
+    await tab.goto(url, { waitUntil: "load" });
+    await tab.bringToFront();
+    await extension.triggerAction(tab);
+    panel ??= await (await browser.waitForTarget((t) => t.url().endsWith("sidepanel.html"))).asPage();
+    await panel.waitForSelector("#btn-page:not([disabled])");
+    await panel.evaluate(() => { document.body.dataset.state = ""; });
+    await panel.click("#btn-page");
+    return finished();
+  };
+  const finished = async () => {
+    await panel.waitForFunction(() => ["done", "error"].includes(document.body.dataset.state), { timeout: 60000 });
+    return panel.evaluate(() => ({ status: document.getElementById("status").textContent, input: window.__zhAiDetect.lastInput }));
+  };
+
+  let out = await detect(`${origin}/paper.pdf`);
+  assert.equal(out.status, "请先下载检测模型(见上方)。");
+  assert.equal(out.input.source, "pdf");
+  assert.equal(out.input.locatable, false);
+  assert.deepEqual(out.input.paragraphs, en.paragraphs);
+  assert.ok(out.input.notes.includes("参考文献没有检测。"));
+  ok("a PDF open in a tab is read by the side panel: the same paragraphs, references skipped, nothing to highlight");
+
+  await panel.evaluate(() => { document.body.dataset.state = ""; });
+  const [chooser] = await Promise.all([panel.waitForFileChooser(), panel.click("#btn-pdf")]);
+  await chooser.accept([join(scratch, "zh.pdf")]);
+  out = await finished();
+  assert.equal(out.input.source, "pdf-file");
+  assert.equal(out.input.title, "一条街的温度");
+  assert.deepEqual(out.input.paragraphs, zh.paragraphs);
+  ok("a PDF file picked in the side panel is read the same way, titled by its largest heading");
+
+  out = await detect(`${origin}/html/2401.00001`);
+  assert.equal(out.input.source, "paper");
+  assert.equal(out.input.title, "Counting the Work of Small Libraries");
+  const text = out.input.paragraphs.join("\n");
+  for (const gone of ["Alice Author", "E = m", "0.913", "Footnote text", "Bob Writer", "\\mathbf"]) assert.ok(!text.includes(gone), `left out: ${gone}`);
+  assert.match(text, /We count the weight W of each visit/);
+  assert.ok(out.input.notes.includes("参考文献没有检测。"));
+  ok("an arXiv HTML (LaTeXML) paper is read without authors, equations, tables, footnotes or references");
+} finally {
+  await browser.close();
+  server?.close();
+  rmSync(scratch, { recursive: true, force: true });
+}
+console.log(`${passed} PDF tests passed`);

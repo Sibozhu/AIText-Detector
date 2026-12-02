@@ -113,3 +113,4 @@ input.tog:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px;
 @media (prefers-reduced-motion: reduce) { .compose textarea, input.tog, input.tog::after { transition: none; } }
 .chunk .sents.folded .sent:nth-child(n+4) { display: none; }
 .chunk .more-sents { display: block; margin: 6px 0 0; color: var(--accent); }
+body.dropping .compose { border-style: dashed; border-color: var(--accent); background: var(--card); }

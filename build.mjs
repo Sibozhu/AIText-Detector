@@ -29,6 +29,9 @@ if (BROWSER === "firefox") {
   await build({ ...common, entryPoints: { background: "src/background_firefox.js" }, outdir: OUT, format: "iife" });
 } else await build({ ...common, entryPoints: ["src/sidepanel.js", "src/background.js", "src/offscreen.js", "src/welcome.js"], outdir: OUT, format: "esm" });
 await build({ ...common, entryPoints: ["src/worker.js"], outdir: OUT, format: "esm", external: ["./ort/ort.webgpu.min.mjs"] });
+// The PDF reader (pdf.js) is its own file, loaded by the side panel only when a PDF is read. Its worker and the
+// CMaps for CJK PDFs are copied as published.
+await build({ ...common, entryPoints: { pdfread: "src/pdf_reader.js" }, outdir: OUT, format: "esm" });
 await build({ ...common, entryPoints: { extract: "src/extract.js", zhihu_main: "src/zhihu_main.js", zhihu_feed: "src/zhihu_content.js" }, outdir: OUT, format: "iife" });
 cpSync("static", OUT, { recursive: true });
 if (BROWSER === "firefox") {
@@ -44,6 +47,10 @@ if (process.env.TEST_GRANT_ALL_SITES) {
   mf.host_permissions = [...new Set([...(mf.host_permissions ?? []), ...mf.optional_host_permissions])]; delete mf.optional_host_permissions;
   writeFileSync(`${OUT}/manifest.json`, JSON.stringify(mf, null, 2));
 }
+const pdfDist = "node_modules/pdfjs-dist";
+mkdirSync(`${OUT}/pdf`, { recursive: true });
+copyFileSync(`${pdfDist}/legacy/build/pdf.worker.min.mjs`, `${OUT}/pdf/pdf.worker.mjs`);
+cpSync(`${pdfDist}/cmaps`, `${OUT}/pdf/cmaps`, { recursive: true });
 const ortDist = "node_modules/onnxruntime-web/dist";
 for (const f of ["ort.webgpu.min.mjs", "ort-wasm-simd-threaded.asyncify.mjs", "ort-wasm-simd-threaded.asyncify.wasm"]) copyFileSync(`${ortDist}/${f}`, `${OUT}/ort/${f}`);
 for (const f of readdirSync(src)) {
