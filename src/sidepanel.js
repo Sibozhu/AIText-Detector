@@ -587,6 +587,19 @@ function showSettings(on, at) { $("main").hidden = on; $("settings").hidden = !o
 $("btn-settings").addEventListener("click", () => showSettings(true));
 $("btn-how").addEventListener("click", () => showSettings(true, "how"));
 $("btn-back").addEventListener("click", () => showSettings(false));
+// Feedback goes to a public form, opened in a tab; the extension itself sends nothing. The form is prefilled
+// with what a report needs and the reader can see and change before submitting.
+const FEEDBACK = "https://my.feishu.cn/share/base/form/shrcn0llcfl661dumfmPH3ue3jM";
+function feedbackUrl() {
+  const u = new URL(FEEDBACK);
+  const fill = { "版本": __VERSION__, "浏览器": __FIREFOX__ ? "Firefox" : "Chrome", "运行方式": engine ? (engine.backend === "webgpu" ? `显卡${engine.half ? "(半精度)" : ""}` : `CPU(${engine.threads} 线程)`) : "" };
+  for (const [k, v] of Object.entries(fill)) if (v) u.searchParams.set(`prefill_${k}`, v);
+  return u.href;
+}
+{
+  const a = $("feedback"); a.href = feedbackUrl();
+  for (const type of ["pointerdown", "focus"]) a.addEventListener(type, () => { a.href = feedbackUrl(); }); // the engine may have loaded since
+}
 els.hl.addEventListener("change", async () => {
   if (!els.hl.checked) { await clearHighlights(); return; }
   if (!job?.locatable) return;
