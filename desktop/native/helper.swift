@@ -33,7 +33,7 @@ func axSelectedText() -> String? {
   return (text?.isEmpty ?? true) ? nil : text
 }
 
-// Waits until the keys of the shortcut that started us are let go, so the ⌘C below is not read as ⌥⌘C.
+// Waits until the keys of the shortcut that started us are let go, so the ⌘C below is not read with its modifiers (⌃⌥⌘C).
 func waitForModifiersReleased(timeout: TimeInterval = 0.8) {
   let end = Date().addingTimeInterval(timeout)
   while Date() < end {

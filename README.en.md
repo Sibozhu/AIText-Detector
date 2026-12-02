@@ -75,7 +75,7 @@ The Firefox build is not on addons.mozilla.org yet. A temporary add-on has to be
 
 ### macOS desktop app
 
-A menu bar widget that works outside the browser: select text in any app and press <kbd>⌥</kbd><kbd>⌘</kbd><kbd>D</kbd>, or press <kbd>⌥</kbd><kbd>⌘</kbd><kbd>S</kbd> to frame text on screen (recognised on the Mac). The result opens next to the pointer. It uses the same model; if the browser extension has already downloaded it, the app uses that copy instead of downloading again. For now, run it from source or package it yourself: see [desktop/README.md](desktop/README.md).
+A menu bar widget that works outside the browser: select text in any app and press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>D</kbd>, or press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>S</kbd> to frame text on screen (recognised on the Mac). The result opens next to the pointer. It uses the same model; if the browser extension has already downloaded it, the app uses that copy instead of downloading again. For now, run it from source or package it yourself: see [desktop/README.md](desktop/README.md).
 
 ## Browse Zhihu answers
 

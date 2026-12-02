@@ -163,14 +163,20 @@ function notice(text, button = null, onClick = null) {
   els.notice.hidden = !text; els.noticeText.textContent = text ?? "";
   els.noticeBtn.hidden = !button; els.noticeBtn.textContent = button ?? ""; els.noticeBtn.onclick = onClick;
 }
-let keyLabels = { selection: "⌥⌘D", screen: "⌥⌘S" };
+let keyLabels = { selection: "⌃⌥⌘D", screen: "⌃⌥⌘S" }; // until the app says which pair is in use
+let typed = false; // the box holds text the reader typed or pasted and has not checked yet
 const askAccessibility = () => notice("想直接检测选中的文字（不用先复制），需要在系统设置里允许人乎使用「辅助功能」。允许后再按一次快捷键。", "打开辅助功能设置", () => app.askPermission("accessibility"));
 
 // from: { kind: box | selection | clipboard | screen | file, app?, reason?, auto? }. quiet: started by the clipboard
 // watch with the window closed; the menu bar shows the outcome.
 async function detect(raw, from = { kind: "box" }, { quiet = false } = {}) {
   const text = String(raw ?? "").replace(/\r\n?/g, "\n").trim();
-  if (from.kind !== "box") { els.text.value = text; showInput(); }
+  if (from.kind !== "box") {
+    // The clipboard watch never replaces what the reader is still writing in the box; the menu bar says why.
+    if (quiet && typed && els.text.value.trim()) { app.reportResult({ pct: null, verdict: "输入框里有还没检测的文字，没有自动检测" }); return; }
+    els.text.value = text; showInput();
+  }
+  typed = false;
   if (job) { worker?.postMessage({ type: "cancel", job: job.id }); job = null; }
   els.summary.hidden = true; els.caveat.hidden = true; els.result.replaceChildren(); setView("input"); notice(null);
   job0 = { from, quiet };
@@ -288,7 +294,7 @@ function showOnly(only) {
 }
 
 // ---- input ----
-els.text.addEventListener("input", showInput);
+els.text.addEventListener("input", () => { typed = true; showInput(); });
 els.clear.addEventListener("click", () => { els.text.value = ""; showInput(); setView("input"); els.text.focus(); });
 els.check.addEventListener("click", async () => {
   if (els.text.value.trim()) detect(els.text.value, { kind: "box" });
@@ -328,13 +334,20 @@ function showState(s) {
   const parts = [];
   if (s.keysOk.selection) parts.push(`<span>${keys(s.keys.selection)} ${s.screen ? "检测选中的文字" : "检测剪贴板"}</span>`);
   if (s.screen && s.keysOk.screen) parts.push(`<span>${keys(s.keys.screen)} 框选屏幕</span>`);
-  els.hint.innerHTML = parts.length ? parts.join("") : "快捷键被其他程序占用，可以复制文字后点「粘贴并检测」";
+  els.hint.innerHTML = parts.length ? parts.join("") : "快捷键被其他程序占用，可以在 ⋯ 菜单的「快捷键」里换一组，或复制文字后点「粘贴并检测」";
 }
 document.body.classList.toggle("mac", navigator.userAgent.includes("Mac"));
 app.onState(showState);
 app.state().then(showState);
-app.onDetect((m) => { if (!job || !m.quiet) detect(m.text, m.from ?? { kind: "clipboard" }, { quiet: !!m.quiet }); });
-app.onNotice((m) => { if (m.kind === "screen-permission") notice("框选屏幕需要「屏幕录制」权限。请在系统弹出的窗口里允许，然后再按一次快捷键。", "打开屏幕录制设置", () => app.askPermission("screen")); });
+app.onDetect((m) => {
+  // A copy made while another check runs is not checked; the menu bar must not keep showing "…" for it.
+  if (m.quiet && job) { app.reportResult({ pct: null, verdict: "正在检测其他文字" }); return; }
+  detect(m.text, m.from ?? { kind: "clipboard" }, { quiet: !!m.quiet });
+});
+app.onNotice((m) => {
+  if (m.kind === "screen-permission") notice("框选屏幕需要「屏幕录制」权限。请在系统弹出的窗口里允许，然后再按一次快捷键。", "打开屏幕录制设置", () => app.askPermission("screen"));
+  else if (m.kind === "tray-hidden") notice(`菜单栏放不下人乎的图标，被系统藏起来了（带刘海的 MacBook 上常见）。之后可以在启动台或「应用程序」里再次打开人乎来打开小组件，或者选中文字后按 ${m.keys?.selection ?? keyLabels.selection}。`, "知道了", () => notice(null));
+});
 els.screen.addEventListener("click", () => app.checkScreen());
 app.onCommand((cmd) => { if (cmd === "remove-model") removeModel(); });
 els.pin.addEventListener("click", async () => showState(await app.setPinned(els.pin.getAttribute("aria-pressed") !== "true")));

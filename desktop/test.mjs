@@ -81,6 +81,22 @@ try {
   const env = await page.evaluate(() => ({ isolated: crossOriginIsolated, secure: isSecureContext, gpu: !!navigator.gpu, bridge: typeof window.zhihumanDesktop, node: typeof require }));
   assert.deepEqual(env, { isolated: true, secure: true, gpu: true, bridge: "object", node: "undefined" });
   ok("the widget is a secure, cross-origin isolated page with WebGPU and no Node access");
+  if (process.platform === "darwin") {
+    // A menu bar with no room left hides the icon (macOS then reports it at the left end); the widget says how else
+    // to open it. Which case this Mac is in depends on how full its menu bar is.
+    await new Promise((r) => setTimeout(r, 4000));
+    const g = await page.evaluate(() => window.zhihumanDesktop.geometry());
+    if (g.iconFound) {
+      assert.doesNotMatch(await page.evaluate(() => document.getElementById("notice-text").textContent), /菜单栏放不下/);
+      ok("the menu bar icon is in place, and no notice about it is shown");
+    } else {
+      await page.waitForFunction(() => /菜单栏放不下/.test(document.getElementById("notice-text").textContent) && !document.getElementById("notice").hidden, { timeout: 5000, polling: 200 });
+      ok(`the menu bar icon is hidden here (reported at ${g.tray?.x},${g.tray?.y}), so the widget says how else to open it`);
+    }
+    const s = await page.evaluate(() => window.zhihumanDesktop.state());
+    assert.deepEqual(s.keys, { selection: "⌃⌥⌘D", screen: "⌃⌥⌘S" });
+    ok(`the default shortcuts are ⌃⌥⌘D and ⌃⌥⌘S, not macOS's own ⌥⌘D for hiding the Dock (registered: ${JSON.stringify(s.keysOk)})`);
+  }
   await settled(page);
   assert.match(await text(page, "model-msg"), /^这台电脑上还没有人乎的模型/);
   assert.match(await run(page, () => page.evaluate(() => window.__zhDesktop.detect("太短了。", { kind: "box" }))), /^字数不足/);
@@ -95,6 +111,17 @@ try {
     await run(page, () => click(page, "btn-check"));
     assert.equal(await prop(page, "text", "value"), "剪贴板里的一句话。");
     ok("with the box empty, the one button reads the clipboard through the app");
+
+    const DRAFT = "我还在写的一段草稿，还没有点检测。";
+    await page.evaluate(() => window.zhihumanDesktop.setWatch(true));
+    await fill(page, DRAFT);
+    await page.evaluate(() => window.zhihumanDesktop.hide());
+    await new Promise((r) => setTimeout(r, 1000));
+    pbcopy(ZH + "\n复制的另一段。");
+    await page.waitForFunction(async () => (await window.zhihumanDesktop.lastResult())?.verdict?.includes("还没检测"), { timeout: 10000, polling: 300 });
+    assert.equal(await prop(page, "text", "value"), DRAFT);
+    await page.evaluate(() => window.zhihumanDesktop.setWatch(false));
+    ok("复制后自动检测 leaves a draft that is still being written in the box alone, and the menu bar says why");
 
     const trusted = JSON.parse(execFileSync(helperBin, ["trust"], { encoding: "utf8" })).accessibility;
     pbcopy("选中失败时退回到剪贴板。");
@@ -126,14 +153,23 @@ try {
   }
   await page.evaluate(() => window.zhihumanDesktop.hide());
   await page.waitForFunction(async () => !(await window.zhihumanDesktop.state()).visible, { timeout: 5000 });
+  const shownBefore = (await page.evaluate(() => window.zhihumanDesktop.geometry())).shown;
   await app.openAgain();
-  await page.waitForFunction(async () => (await window.zhihumanDesktop.state()).visible, { timeout: 10000 });
+  // Counted rather than read from visibility: if another app takes the focus right away, the popover hides again.
+  await page.waitForFunction(async (n) => (await window.zhihumanDesktop.geometry()).shown > n, { timeout: 10000, polling: 200 }, shownBefore);
   ok("opening the app again while it runs brings the widget back (the system's event is not taken for a position)");
   const geo = await page.evaluate(() => window.zhihumanDesktop.geometry());
-  if (process.platform === "darwin" && geo.tray?.y < 60) {
+  if (process.platform === "darwin") {
     const { tray: t, window: w } = geo;
-    assert.ok(Math.abs(w.x + w.width / 2 - (t.x + t.width / 2)) <= w.width / 2 && w.y >= t.y + t.height && w.y <= t.y + t.height + 40, `under the icon: ${JSON.stringify(geo)}`);
-    ok("the widget opens right under its menu bar icon");
+    if (geo.iconFound) {
+      assert.ok(Math.abs(w.x + w.width / 2 - (t.x + t.width / 2)) <= w.width / 2 && w.y >= t.y + t.height && w.y <= t.y + t.height + 40, `under the icon: ${JSON.stringify(geo)}`);
+      ok("the widget opens right under its menu bar icon");
+    } else {
+      const inside = (d) => geo.cursor.x >= d.bounds.x && geo.cursor.x < d.bounds.x + d.bounds.width && geo.cursor.y >= d.bounds.y && geo.cursor.y < d.bounds.y + d.bounds.height;
+      const wa = (geo.displays.find(inside) ?? geo.displays.find((d) => d.primary)).workArea;
+      assert.deepEqual([w.x, w.y], [wa.x + wa.width - w.width - 12, wa.y + 8], `top right: ${JSON.stringify(geo)}`);
+      ok("with the icon hidden, the widget opens at the top right of the screen, not over the app menus");
+    }
   }
   await app.close(); app = null;
 

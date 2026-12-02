@@ -76,9 +76,6 @@
           ]
         }
       ]
-    },
-    "electronDownload": {
-      "mirror": "https://npmmirror.com/mirrors/electron/"
     }
   }
 }

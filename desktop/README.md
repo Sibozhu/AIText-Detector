@@ -6,11 +6,12 @@
 
 | 操作 | 作用 |
 | --- | --- |
-| 在任何应用里选中文字，按 <kbd>⌥</kbd><kbd>⌘</kbd><kbd>D</kbd> | 读取选中的文字并检测，结果弹在鼠标旁边。读不到选区时检测剪贴板里的文字 |
-| 按 <kbd>⌥</kbd><kbd>⌘</kbd><kbd>S</kbd> | 框选屏幕上的一块区域，用 macOS 自带的文字识别（中英文）读出文字再检测。图片、扫描件、不能复制的页面都可以 |
-| 点菜单栏图标 | 打开小组件，可以粘贴文字或拖入 .txt / .md 文件；框外点一下或按 Esc 收起 |
+| 在任何应用里选中文字，按 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>D</kbd> | 读取选中的文字并检测，结果弹在鼠标旁边。读不到选区时检测剪贴板里的文字 |
+| 按 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>S</kbd> | 框选屏幕上的一块区域，用 macOS 自带的文字识别（中英文）读出文字再检测。图片、扫描件、不能复制的页面都可以 |
+| 点菜单栏图标 | 打开小组件，可以粘贴文字或拖入 .txt / .md 文件；框外点一下或按 Esc 收起。菜单栏放不下图标时（带刘海的 MacBook 上常见），在启动台里再次打开人乎也会打开小组件 |
 | 图钉按钮 | 固定为浮动窗口，留在最前面，可以拖到任何位置 |
-| ⋯ 菜单 → 复制后自动检测 | 可选。复制 200 字以上的文字后，菜单栏图标旁直接显示有 AI 信号的比例 |
+| ⋯ 菜单 → 复制后自动检测 | 可选。复制 200 字以上的文字后，菜单栏图标旁直接显示有 AI 信号的比例。输入框里有还没检测的文字时不会被替换 |
+| ⋯ 菜单 → 快捷键 | 换一组快捷键：<kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>D</kbd> / <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>S</kbd>（默认）、<kbd>⌥</kbd><kbd>D</kbd> / <kbd>⌥</kbd><kbd>S</kbd>（和 Bob、Easydict 相同）或 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>D</kbd> / <kbd>⌃</kbd><kbd>⌥</kbd><kbd>S</kbd>。不用 <kbd>⌥</kbd><kbd>⌘</kbd><kbd>D</kbd>：那是 macOS 隐藏程序坞的快捷键 |
 
 结果先给一句结论和圆环（有 AI 信号的文字占比），再给标出句子的原文，可以切换「只看标记」。细节数字在「详情」里。
 
@@ -26,8 +27,8 @@
 
 ## 权限
 
-- **辅助功能**：读取其他应用里选中的文字需要它。没有授权时 ⌥⌘D 改为检测剪贴板，小组件里会给出打开设置的按钮。
-- **屏幕录制**：⌥⌘S 框选屏幕需要它，第一次使用时系统会询问。
+- **辅助功能**：读取其他应用里选中的文字需要它。没有授权时检测选中文字的快捷键改为检测剪贴板，小组件里会给出打开设置的按钮。
+- **屏幕录制**：框选屏幕需要它，第一次使用时系统会询问。
 
 两项都只用于上面的功能，读到的文字只在本机检测。
 
@@ -44,7 +45,7 @@ npm test               # 端到端测试；设置 ZHIHUMAN_TEST_MODEL_DIR 为模
 npm run dist           # 生成 release/ 下的 .dmg（Apple 芯片和 Intel 各一个）
 ```
 
-npm 11 默认不运行安装脚本，`npm start` 会补装 Electron 本体；网络不通时可设置 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`。
+npm 11 默认不运行安装脚本，`npm start` 会补装 Electron 本体；网络不通时可设置 `ELECTRON_MIRROR=https://npmmirror.com/mirrors/electron/`，`npm start` 和 `npm run dist` 都会用它；不设置时从 GitHub 下载 Electron。
 
 打包出来的应用只做了临时签名（ad-hoc），没有经过 Apple 公证。从网上下载后第一次打开，需要在 Finder 里右键点应用选「打开」，或者执行 `xattr -cr /Applications/人乎.app`。
 

@@ -77,7 +77,7 @@ Firefox 版还没有上架附加组件商店，临时载入的附加组件在重
 
 ### macOS 桌面版
 
-菜单栏里的小组件，不限于浏览器：在任何应用里选中文字按 <kbd>⌥</kbd><kbd>⌘</kbd><kbd>D</kbd>，或按 <kbd>⌥</kbd><kbd>⌘</kbd><kbd>S</kbd> 框选屏幕上的文字（本机识别），结果弹在鼠标旁边。用的是同一个模型；装过浏览器扩展并下载过模型的话会直接使用那一份，不再下载。目前从源码运行或自行打包，见 [desktop/README.md](desktop/README.md)。
+菜单栏里的小组件，不限于浏览器：在任何应用里选中文字按 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>D</kbd>，或按 <kbd>⌃</kbd><kbd>⌥</kbd><kbd>⌘</kbd><kbd>S</kbd> 框选屏幕上的文字（本机识别），结果弹在鼠标旁边。用的是同一个模型；装过浏览器扩展并下载过模型的话会直接使用那一份，不再下载。目前从源码运行或自行打包，见 [desktop/README.md](desktop/README.md)。
 
 ## 在讨论页使用
 

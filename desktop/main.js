@@ -12,10 +12,22 @@ const SCHEME = "zhihuman";
 const ORIGIN = `${SCHEME}://app`;
 const APP_DIR = path.join(__dirname, "app");
 const MAC = process.platform === "darwin";
-// ⌥⌘D checks the text selected in any app (the clipboard where that cannot be read); ⌥⌘S lets you frame part of
-// the screen and checks the text recognised in it (macOS).
-const KEYS = { selection: "CommandOrControl+Alt+D", screen: "CommandOrControl+Alt+S" };
-const LABELS = MAC ? { selection: "⌥⌘D", screen: "⌥⌘S" } : { selection: "Ctrl+Alt+D", screen: "Ctrl+Alt+S" };
+// Two global shortcuts: one checks the text selected in any app (the clipboard where that cannot be read), the
+// other lets you frame part of the screen and checks the text recognised in it (macOS). The reader picks a pair in
+// the menu. ⌥⌘D is not among them: it is macOS's own shortcut for hiding the Dock, and registering it over that
+// raises no error, so the clash would go unnoticed.
+const KEY_SETS = MAC
+  ? [{ id: "ctrl-opt-cmd", selection: "Control+Alt+Command+D", screen: "Control+Alt+Command+S" },
+    { id: "opt", selection: "Alt+D", screen: "Alt+S", note: "和 Bob、Easydict 的默认快捷键相同，装了它们时会被占用" },
+    { id: "ctrl-opt", selection: "Control+Alt+D", screen: "Control+Alt+S" }]
+  : [{ id: "ctrl-alt", selection: "Control+Alt+D", screen: "Control+Alt+S" }];
+const MOD_SIGNS = { Control: "⌃", Alt: "⌥", Shift: "⇧", Command: "⌘" }; // in the order macOS writes them
+const keyLabel = (acc) => {
+  const parts = acc.split("+"), key = parts.at(-1);
+  return MAC ? Object.keys(MOD_SIGNS).filter((m) => parts.includes(m)).map((m) => MOD_SIGNS[m]).join("") + key : acc.replace("Control", "Ctrl");
+};
+const keySet = () => KEY_SETS.find((k) => k.id === settings.keys) ?? KEY_SETS[0];
+const keyLabels = () => ({ selection: keyLabel(keySet().selection), screen: keyLabel(keySet().screen) });
 const { execFile } = require("node:child_process");
 const os = require("node:os");
 
@@ -29,7 +41,7 @@ if (!app.requestSingleInstanceLock()) { app.quit(); return; }
 
 // ---- settings ----------------------------------------------------------------
 const settingsFile = () => path.join(app.getPath("userData"), "settings.json");
-const settings = { pinned: false, bounds: null, watch: false };
+const settings = { pinned: false, bounds: null, watch: false, keys: KEY_SETS[0].id };
 try { Object.assign(settings, JSON.parse(fs.readFileSync(settingsFile(), "utf8"))); } catch { /* first run */ }
 let saveTimer = null;
 function save() {
@@ -182,8 +194,10 @@ ipcMain.handle("result", (_e, r) => {
 let win = null, tray = null, quitting = false, shortcutOk = {}, holdOpen = false;
 const SIZE = { width: 360, height: 560 };
 
-// Where macOS (or the Windows taskbar) shows our icon, or null while that is not known yet: right after launch the
-// icon has not been laid out and reports a place off every screen.
+// Where macOS (or the Windows taskbar) shows our icon, or null while that is not known: right after launch the
+// icon has not been laid out and reports a place off every screen. When the menu bar has no room left for it
+// (common on MacBooks with a notch) macOS hides it and reports a place at the left end of the menu bar, over the
+// app menus, where status icons never are.
 function trayBounds() {
   const t = tray?.getBounds();
   if (!t || !t.width || !t.height) return null;
@@ -191,6 +205,7 @@ function trayBounds() {
   const d = screen.getAllDisplays().find((d) => mid.x >= d.bounds.x && mid.x < d.bounds.x + d.bounds.width && mid.y >= d.bounds.y && mid.y < d.bounds.y + d.bounds.height);
   if (!d) return null;
   if (MAC && t.y > d.bounds.y + 60) return null; // a macOS menu bar icon sits at the top of its screen
+  if (MAC && mid.x < d.bounds.x + d.bounds.width / 2) return null; // … and on its right half
   return { t, display: d };
 }
 function underTray() {
@@ -252,23 +267,38 @@ function nearPointer(at) {
   const y = at.y + 18 + height <= wa.y + wa.height ? at.y + 18 : Math.max(wa.y + 8, at.y - height - 18);
   return { x, y };
 }
+let shown = 0; // times the window was shown, for tests: it may be hidden again at once if another app takes the focus
 function showWindow(at = null) {
   if (!Number.isFinite(at?.x) || !Number.isFinite(at?.y)) at = null; // only a screen point places the window
   if (!win) createWindow();
   const place = () => { if (!settings.pinned || !savedPlace()) { const { x, y } = at ? nearPointer(at) : underTray(); win.setPosition(x, y); } };
   place();
   tray?.setTitle("");
-  win.show(); win.focus();
+  win.show(); win.focus(); shown++;
   place(); // macOS may move a window as it is shown; put it back where it belongs
 }
-// At launch, wait (briefly) for the menu bar icon to have a place before the first show.
+// At launch, wait (briefly) for the menu bar icon to have a place before the first show. Opened by the system at
+// login, the widget stays in the menu bar until it is called.
 async function firstShow() {
+  if (MAC && app.getLoginItemSettings().wasOpenedAtLogin) return;
   for (let i = 0; i < 20 && !trayBounds(); i++) await new Promise((r) => setTimeout(r, 50));
   showWindow();
+  // With the icon hidden in a full menu bar and no Dock icon, the widget can only be opened by a shortcut or by
+  // opening the app again: the page says so.
+  if (MAC) setTimeout(() => { if (!trayBounds()) win?.webContents.send("notice", { kind: "tray-hidden", keys: keyLabels() }); }, 2500);
 }
 function toggleWindow() { if (win?.isVisible()) win.hide(); else showWindow(); }
 
-const state = () => ({ visible: !!win?.isVisible(), pinned: settings.pinned, watch: settings.watch, keys: LABELS, keysOk: shortcutOk, screen: hasHelper(), platform: process.platform });
+const state = () => ({ visible: !!win?.isVisible(), pinned: settings.pinned, watch: settings.watch, keys: keyLabels(), keysOk: shortcutOk, screen: hasHelper(), platform: process.platform });
+
+// (Re)registers the chosen pair of global shortcuts and tells the page which of them work.
+function registerKeys() {
+  globalShortcut.unregisterAll();
+  const k = keySet();
+  shortcutOk = { selection: globalShortcut.register(k.selection, () => checkSelection()), ...(hasHelper() ? { screen: globalShortcut.register(k.screen, () => checkScreen()) } : {}) };
+  tray?.setToolTip(`人乎 · 选中文字后按 ${keyLabels().selection} 检测`);
+  win?.webContents.send("state", state());
+}
 
 // While a menu or dialog of ours is open the popover must not take the lost focus as a click elsewhere.
 async function holding(fn) { holdOpen = true; try { return await fn(); } finally { holdOpen = false; win?.focus(); } }
@@ -278,13 +308,16 @@ function setPinned(on) { settings.pinned = !!on; if (on && win) settings.bounds 
 // ---- menus: the ⋯ button and a right click on the menu bar icon ----------------------
 function appMenu() {
   return Menu.buildFromTemplate([
-    { label: hasHelper() ? "检测选中的文字" : "检测剪贴板里的文字", accelerator: KEYS.selection, registerAccelerator: false, click: () => checkSelection() },
-    ...(hasHelper() ? [{ label: "框选屏幕上的文字检测", accelerator: KEYS.screen, registerAccelerator: false, click: () => checkScreen() }] : []),
+    { label: hasHelper() ? "检测选中的文字" : "检测剪贴板里的文字", accelerator: keySet().selection, registerAccelerator: false, click: () => checkSelection() },
+    ...(hasHelper() ? [{ label: "框选屏幕上的文字检测", accelerator: keySet().screen, registerAccelerator: false, click: () => checkScreen() }] : []),
     { type: "separator" },
     { label: "复制后自动检测", type: "checkbox", checked: settings.watch, click: (item) => { settings.watch = item.checked; save(); applyWatch(); win?.webContents.send("state", state()); } },
     { label: "固定为浮动窗口", type: "checkbox", checked: settings.pinned, click: (item) => setPinned(item.checked) },
     { label: "登录时启动", type: "checkbox", checked: app.getLoginItemSettings().openAtLogin, enabled: app.isPackaged, click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked }) },
-    ...Object.entries(shortcutOk).filter(([, ok]) => !ok).map(([k]) => ({ label: `快捷键 ${LABELS[k]} 被其他程序占用`, enabled: false })),
+    ...(KEY_SETS.length > 1 ? [{ label: "快捷键", submenu: KEY_SETS.map((k) => ({
+      label: (hasHelper() ? `${keyLabel(k.selection)} 检测选中的文字，${keyLabel(k.screen)} 框选屏幕` : `${keyLabel(k.selection)} 检测剪贴板`) + (k.note ? `（${k.note}）` : ""),
+      type: "radio", checked: k === keySet(), click: () => { settings.keys = k.id; save(); registerKeys(); } })) }] : []),
+    ...Object.entries(shortcutOk).filter(([, ok]) => !ok).map(([k]) => ({ label: `快捷键 ${keyLabels()[k]} 被其他程序占用，可以在「快捷键」里换一组`, enabled: false })),
     { type: "separator" },
     { label: "删除已下载的模型…", click: () => holding(async () => {
       const { response } = await dialog.showMessageBox(win, { type: "warning", buttons: ["删除", "取消"], defaultId: 1, cancelId: 1,
@@ -300,7 +333,7 @@ function createTray() {
   const icon = MAC ? nativeImage.createFromPath(path.join(APP_DIR, "trayTemplate.png")) : nativeImage.createFromPath(path.join(APP_DIR, "icon128.png")).resize({ width: 16, height: 16 });
   if (MAC) icon.setTemplateImage(true);
   tray = new Tray(icon);
-  tray.setToolTip(`人乎 · 选中文字后按 ${LABELS.selection} 检测`);
+  tray.setToolTip(`人乎 · 选中文字后按 ${keyLabels().selection} 检测`);
   tray.on("click", () => toggleWindow());
   tray.on("right-click", () => holding(() => tray.popUpContextMenu(appMenu())));
 }
@@ -312,8 +345,9 @@ ipcMain.handle("set-pinned", (_e, on) => { setPinned(on); return state(); });
 ipcMain.handle("menu", () => holding(() => new Promise((resolve) => appMenu().popup({ window: win, callback: resolve }))));
 ipcMain.handle("hide", () => win?.hide());
 ipcMain.handle("last-result", () => lastResult); // for tests: what the menu bar shows
-// For tests and bug reports: where the menu bar icon, the window and the displays are.
-ipcMain.handle("geometry", () => ({ tray: tray?.getBounds() ?? null, window: win?.getBounds() ?? null, cursor: screen.getCursorScreenPoint(),
+// For tests and bug reports: where the menu bar icon, the window and the displays are; iconFound: whether the icon's
+// reported place is taken as real (else the widget opens at the top right of the screen).
+ipcMain.handle("geometry", () => ({ tray: tray?.getBounds() ?? null, iconFound: !!trayBounds(), window: win?.getBounds() ?? null, cursor: screen.getCursorScreenPoint(), shown,
   displays: screen.getAllDisplays().map((d) => ({ id: d.id, bounds: d.bounds, workArea: d.workArea, scale: d.scaleFactor, primary: d.id === screen.getPrimaryDisplay().id })) }));
 ipcMain.handle("set-watch", (_e, on) => { settings.watch = !!on; save(); applyWatch(); return state(); });
 ipcMain.handle("check-selection", () => checkSelection());
@@ -342,7 +376,7 @@ app.whenReady().then(() => {
   serve();
   createWindow();
   createTray();
-  shortcutOk = { selection: globalShortcut.register(KEYS.selection, () => checkSelection()), ...(hasHelper() ? { screen: globalShortcut.register(KEYS.screen, () => checkScreen()) } : {}) };
+  registerKeys();
   applyWatch();
   win.webContents.once("did-finish-load", () => win.webContents.send("state", state()));
 });
