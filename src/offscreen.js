@@ -2,6 +2,7 @@
 // their badges whether or not a side panel is open; side panels connect to it for page runs and for the
 // model download. It is created on demand by the background service worker, drops the model from memory
 // after a while without work, and closes itself when nothing is connected.
+import { ENGLISH, ENGLISH_OFF_TEXT, MIN_HAN } from "./language.js";
 import { initFeed } from "./feed.js";
 import { summarizeChunk } from "./score_summary.js";
 import { modelStatus } from "./modelstore.js";
@@ -112,7 +113,7 @@ const TIPS = {
   panel: "已设为只在侧边栏打开时检测。打开人乎的侧边栏后继续。",
 };
 const feed = initFeed({
-  bilingual: BILINGUAL, allowlist: getAllow, allowLink, onActivity: touch,
+  bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), allowlist: getAllow, allowLink, onActivity: touch,
   isEnabled: () => disabledReason() == null, disabledReason, disabledTip: () => TIPS[disabledReason()] ?? null,
   ensureWorker: () => { if (phase === "none") start({ allowDownload: false }); return whenReady; },
   postToWorker: (m) => worker?.postMessage(m),

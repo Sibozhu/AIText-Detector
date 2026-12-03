@@ -72,6 +72,8 @@ The Firefox build is not on addons.mozilla.org yet. A temporary add-on has to be
 
 [Full DSH Web guide and package (Chinese)](https://sibozhu.github.io/ZhiHuman/install/dsh/)
 
+> **English checking is switched off for now.** The current model flags a large share of human-written English, papers from before language models included, so text that is mostly not Chinese is not checked until an improved model ships. English papers and discussion pages show a message saying so; Chinese PDFs are checked as described below.
+
 ## PDFs and papers
 
 Open a PDF in Chrome (an `arxiv.org/pdf/…` paper, for example), click the ZhiHuman toolbar icon, then **检测当前页面**. The side panel reads the whole file (the first 80 pages, up to 60 MB), rebuilds its paragraphs from the layout, leaves out running heads, page numbers, equations, tables, figure text and the reference list, and scores the rest like an article. Results are shown in the side panel only; nothing is highlighted inside the PDF. Scanned PDFs without a text layer cannot be checked.
