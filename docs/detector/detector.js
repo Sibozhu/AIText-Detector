@@ -1,3 +1,13 @@
+// src/language.js
+var ENGLISH = false;
+var MIN_HAN = 0.3;
+var ENGLISH_OFF_TEXT = "\u8FD9\u6BB5\u6587\u5B57\u4E3B\u8981\u4E0D\u662F\u4E2D\u6587\u3002\u82F1\u6587\u68C0\u6D4B\u6682\u65F6\u5173\u95ED:\u5F53\u524D\u6A21\u578B\u5728\u82F1\u6587\u4E0A\u8BEF\u62A5\u504F\u9AD8,\u6539\u8FDB\u540E\u4F1A\u91CD\u65B0\u5F00\u653E\u3002";
+function hanShare(text) {
+  const han = (text.match(new RegExp("\\p{Script=Han}", "gu")) ?? []).length;
+  const words = (text.replace(new RegExp("\\p{Script=Han}", "gu"), " ").match(/[\p{L}\p{N}]+/gu) ?? []).length;
+  return han / (han + words || 1);
+}
+
 // src/allowlist.js
 var CONTENT_TYPES = ["zhihu-answer", "zhihu-article", "url"];
 var AUTHOR_TYPES = ["zhihu-author", "site"];
@@ -186,7 +196,7 @@ var allowKey = (key) => {
   const m = /^(answer|article):(\d+)$/.exec(key);
   return m ? `zhihu-${m[1]}:${m[2]}` : null;
 };
-function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds: thresholds2, isEnabled, onStats, bilingual, disabledTip, disabledReason, allowlist: allowlist2, allowLink, onActivity }) {
+function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds: thresholds2, isEnabled, onStats, bilingual, minHan = 0.1, nonChineseTip = "\u8FD9\u6BB5\u6587\u5B57\u57FA\u672C\u4E0D\u662F\u4E2D\u6587,\u5F53\u524D\u6A21\u578B\u53EA\u9002\u7528\u4E8E\u4E2D\u6587,\u6CA1\u6709\u68C0\u6D4B\u3002", disabledTip, disabledReason, allowlist: allowlist2, allowLink, onActivity }) {
   const ports = /* @__PURE__ */ new Set();
   const queue = [];
   const cache = /* @__PURE__ */ new Map();
@@ -304,9 +314,8 @@ function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds: threshol
         return;
       }
       if (!bilingual) {
-        const joined = chunks.join(""), han = (joined.match(new RegExp("\\p{Script=Han}", "gu")) ?? []).length, letters = (joined.match(/[\p{L}\p{N}]/gu) ?? []).length || 1;
-        if (han / letters < 0.1) {
-          send(port, { type: "skip", key: m.key, label: "\u975E\u4E2D\u6587", tip: "\u8FD9\u6BB5\u6587\u5B57\u57FA\u672C\u4E0D\u662F\u4E2D\u6587,\u5F53\u524D\u6A21\u578B\u53EA\u9002\u7528\u4E8E\u4E2D\u6587,\u6CA1\u6709\u68C0\u6D4B\u3002" });
+        if (hanShare(chunks.join("")) < minHan) {
+          send(port, { type: "skip", key: m.key, label: "\u975E\u4E2D\u6587", tip: nonChineseTip });
           return;
         }
       }
@@ -362,7 +371,8 @@ var feed = initFeed({
   isEnabled: () => Boolean(thresholds),
   disabledTip: () => thresholds ? null : "\u70B9\u300C\u4EBA\u4E4E\u300D\u51C6\u5907\u68C0\u6D4B\u6A21\u578B",
   disabledReason: () => thresholds ? null : "model",
-  bilingual: true,
+  bilingual: ENGLISH,
+  ...ENGLISH ? {} : { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT },
   ensureWorker: async () => {
     if (!thresholds) throw new Error("\u8BF7\u5148\u51C6\u5907\u68C0\u6D4B\u6A21\u578B");
   },
@@ -463,6 +473,10 @@ form.addEventListener("submit", (event) => {
   results.replaceChildren();
   if (count < MIN_TEXT_CHARS) {
     scoreStatus.textContent = shortTextMessage(count);
+    return;
+  }
+  if (!ENGLISH && hanShare(text) < MIN_HAN) {
+    scoreStatus.textContent = ENGLISH_OFF_TEXT;
     return;
   }
   if (!thresholds) {

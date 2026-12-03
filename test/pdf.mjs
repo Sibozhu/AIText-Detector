@@ -10,6 +10,9 @@ import puppeteer from "puppeteer";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { pageInput, pageLines, pdfParagraphs, pdfTitle } from "../src/pdf_text.js";
 import { directPdfUrl, looksLikePdf, viewerPdfUrl } from "../src/pdf_url.js";
+// The fixtures the panel reads are English. With English scoring off, the panel reads them and then declines to
+// score them; what it read is still checked.
+import { ENGLISH, ENGLISH_OFF_TEXT, MIN_HAN, hanShare } from "../src/language.js";
 
 let passed = 0;
 const ok = (what) => { passed++; console.log("ok  ", what); };
@@ -126,6 +129,11 @@ ${paras.map((p) => `<p>${p}</p>`).join("\n")}
   assert.equal(directPdfUrl("https://arxiv.org/pdf/1706.03762.pdf#page=3"), "https://arxiv.org/pdf/1706.03762#page=3");
   for (const url of ["https://arxiv.org/pdf/1706.03762", "https://example.org/pdf/paper.pdf", "file:///tmp/paper.pdf"]) assert.equal(directPdfUrl(url), url);
   ok("a PDF is told by its address: a .pdf path or an arXiv /pdf/ address, not a viewer page; arXiv's .pdf form is downloaded from the address it redirects to");
+  assert.equal(ENGLISH, false);
+  assert.ok(hanShare("Anomaly detection is an important problem that has been well-studied.") < MIN_HAN);
+  assert.ok(hanShare("提升社区图书馆的使用体验,可以从空间导览三个方面入手。") > 0.9);
+  assert.ok(hanShare("我们用 Transformer 和 BERT 做了 fine-tuning 实验,效果比 baseline 好。") > MIN_HAN);
+  ok("English scoring is off: text that is mostly not Chinese is under the threshold, Chinese with English terms is over it");
 }
 
 const scratch = mkdtempSync(join(tmpdir(), "zhihuman-pdf-"));
@@ -224,7 +232,7 @@ try {
   };
 
   let out = await detect(`${origin}/paper.pdf`);
-  assert.equal(out.status, "请先下载检测模型(见上方)。");
+  assert.equal(out.status, ENGLISH ? "请先下载检测模型(见上方)。" : ENGLISH_OFF_TEXT);
   assert.equal(out.input.source, "pdf");
   assert.equal(out.input.locatable, false);
   assert.deepEqual(out.input.paragraphs, en.paragraphs);
@@ -248,7 +256,7 @@ try {
     pdfFetchedFrom = null;
     out = await detect(`${origin}${path}`);
     if (path !== "/elsewhere-open.html") assert.equal(pdfFetchedFrom, "same-origin", `${path}: the file is read inside its frame, not downloaded by the panel`);
-    assert.equal(out.status, "请先下载检测模型(见上方)。", path);
+    assert.equal(out.status, ENGLISH ? "请先下载检测模型(见上方)。" : ENGLISH_OFF_TEXT, path);
     assert.equal(out.input.source, "pdf-embed", path);
     assert.equal(out.input.locatable, false, path);
     assert.deepEqual(out.input.paragraphs, en.paragraphs, path);

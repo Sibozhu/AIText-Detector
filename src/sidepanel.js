@@ -6,6 +6,7 @@ import { countTextChars, MIN_TEXT_CHARS, shortTextMessage } from "./text_length.
 import { describeMatch } from "./allowlist.js";
 import { getAllow, allowLink, loadAllowlist } from "./allowlist_store.js";
 import { ext } from "./ext.js";
+import { ENGLISH, ENGLISH_OFF_TEXT, MIN_HAN, hanShare } from "./language.js";
 import { directPdfUrl, isArxivAbstract, looksLikePdf, viewerPdfUrl } from "./pdf_url.js";
 
 const $ = (id) => document.getElementById(id);
@@ -24,6 +25,7 @@ let STRONG = 0.9; // sentence mean at or above this is shown as a strong signal;
 const MODEL = __MODEL__; // filled in at build time from the packaged model's config
 const SITE = __SITE__, REPO = __REPO__; // the project website (GitHub Pages) and repository
 const BILINGUAL = MODEL.kind === "rbt3" || MODEL.kind === "laya3";
+const SCORES_EN = BILINGUAL && ENGLISH; // the model reads English, and scoring it is switched on
 const REMOTE = MODEL.remote === true; // weights are downloaded on first use instead of being packaged
 const PDF_MAX_PAGES = 80, PDF_MAX_MB = 60; // a PDF is read up to this many pages, and not at all past this size
 const EN_STOP = new Set("the of and to in is that for it with as was on are be this by at from or an have not but they which you we his her their has had were been its".split(" "));
@@ -43,6 +45,7 @@ const EN_STOP = new Set("the of and to in is that for it with as was on are be t
     const a = document.createElement("a"); a.href = new URL("allowlist/", SITE).href; a.target = "_blank"; a.rel = "noopener"; a.textContent = "核验名单";
     foot.append("有证据表明是人写的内容会收进", a, ",扩展遇到它们显示「已核验」,不运行检测。名单匹配在本机完成。");
   }
+  if (BILINGUAL && !ENGLISH) { const el = document.getElementById("foot-train"); if (el) el.textContent += "英文检测暂时关闭:它在英文上误报偏高,主要不是中文的文字目前不检测。"; }
   set("foot-src", BILINGUAL ? "" : "\"模型猜测的来源\"只在 11 个已知模型里选,不包含豆包、元宝、文心等,仅供参考。");
   set("foot-chunk", MODEL.kind !== "rbt3" ? "文章按块送进模型,同一句话换一种分块方式,分数可能变化;几句话被标记不能说明作者用了 AI。" : BILINGUAL ? "模型每次只看 254 个 token(约 250 个汉字)的窗口,同一句话落在不同窗口里分数可能变化;几句话被标记不能说明作者用了 AI。" : "文章按块送进模型,同一句话换一种分块方式,分数可能变化;几句话被标记不能说明作者用了 AI。");
 }
@@ -316,7 +319,7 @@ function renderSummary(final) {
   if (BILINGUAL) notes.push("当前模型在人写的中文散文和报道上误报明显,结果请谨慎看待。");
   else if (job.source !== "zhihu") notes.push("模型只在知乎回答上训练和评测,这类文本上的准确率没有验证。");
   if (job.otherLatin) notes.push("这段文字看起来不是中文或英文,模型没有在其他语言上训练,结果不可靠。");
-  if (job.lowHan) notes.push("这段文字里中文比例偏低,模型只适用于中文。");
+  if (job.lowHan) notes.push(BILINGUAL ? "这段文字里中文比例偏低。英文检测暂时关闭,其中英文句子的结果不可靠。" : "这段文字里中文比例偏低,模型只适用于中文。");
   notes.push(...(job.notes ?? []));
   notes.push("有 AI 信号不等于确定是 AI 写的。");
   els.sumScope.textContent = notes.join("");
@@ -433,19 +436,19 @@ async function analyse({ paragraphs, sections = null, title, source, tabId, key,
   const han = (joined.match(/\p{Script=Han}/gu) ?? []).length;
   const letters = (joined.match(/[\p{L}\p{N}]/gu) ?? []).length || 1;
   const latin = BILINGUAL ? (joined.match(/\p{Script=Latin}/gu) ?? []).length : 0;
-  if (BILINGUAL ? (han + latin) / letters < 0.5 : han / letters < 0.1) {
-    finish(BILINGUAL ? "这段文字基本不是中文或英文,已取消检测。" : "这段文字基本不是中文。模型只适用于中文文本,已取消检测。", !auto); return;
+  lastInput = { title, source, paragraphs, notes, locatable };
+  if (SCORES_EN ? (han + latin) / letters < 0.5 : BILINGUAL ? hanShare(joined) < MIN_HAN : han / letters < 0.1) {
+    finish(SCORES_EN ? "这段文字基本不是中文或英文,已取消检测。" : BILINGUAL ? ENGLISH_OFF_TEXT : "这段文字基本不是中文。模型只适用于中文文本,已取消检测。", !auto); return;
   }
   // Latin-script text with few English function words is probably another language: score it, but say so.
   let otherLatin = false;
-  if (BILINGUAL && latin > han) {
+  if (SCORES_EN && latin > han) {
     const words = joined.toLowerCase().match(/\p{Script=Latin}+/gu) ?? [];
     otherLatin = words.length >= 30 && words.filter((w) => EN_STOP.has(w)).length / words.length < 0.15;
   }
-  lastInput = { title, source, paragraphs, notes, locatable };
   if (REMOTE && !modelReady) { finish(modelBusy ? "模型还在下载,完成后再点一次「检测」。" : "请先下载检测模型(见上方)。", !auto); return; }
   job = { id: ++jobSeq, chunks, results: new Array(chunks.length), hl: new Array(chunks.length), ms: 0, title, source, url: source === "selection" ? null : url,
-    sourceLabel: SOURCE_LABEL[source] ?? source, locatable, tabId, key: source === "selection" ? null : key, lowHan: !BILINGUAL && han / letters < 0.5, otherLatin, notes,
+    sourceLabel: SOURCE_LABEL[source] ?? source, locatable, tabId, key: source === "selection" ? null : key, lowHan: !SCORES_EN && (BILINGUAL ? hanShare(joined) : han / letters) < 0.5, otherLatin, notes,
     groups: grouped?.groups ?? null, skippedPosts: grouped?.skipped ?? 0 };
   document.body.dataset.state = "running";
   els.summary.hidden = true; els.sumHl.hidden = true;
