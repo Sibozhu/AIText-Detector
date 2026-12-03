@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         人乎 · ZhiHuman
 // @namespace    https://sibozhu.github.io/ZhiHuman/
-// @version      0.2.2
+// @version      0.2.3
 // @description  在浏览器本地检测知乎回答的 AI 写作信号
 // @homepageURL  https://sibozhu.github.io/ZhiHuman/
 // @supportURL   https://github.com/Sibozhu/ZhiHuman/issues
