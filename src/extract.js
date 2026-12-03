@@ -2,6 +2,7 @@
 import { Readability } from "@mozilla/readability";
 import { ANSWER_CARDS, cardMeta, questionRoute } from "./zhihu_cards.js";
 import { occurrences, rangeAt, strip, textIndex } from "./text_ranges.js";
+import { looksLikePdf } from "./pdf_url.js";
 
 const BLOCK = "p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,td,figcaption";
 
@@ -120,10 +121,18 @@ function extractLatexml(base) {
   return { ...base, title: title || base.title, source: "paper", paragraphs, references: !!doc.querySelector(".ltx_bibliography") };
 }
 
+// The address of a PDF the page shows in an <embed>, <object> or <iframe> (the largest one in view), or null.
+// The side panel reads it when the page has too little text of its own, as on a paper's preview page.
+function embeddedPdf() {
+  const isPdf = (el) => /^application\/pdf$/i.test(el.type || "") || looksLikePdf(el.src || el.data || "");
+  const el = mostVisible([...document.querySelectorAll("embed, object, iframe")].filter(isPdf));
+  return el ? el.src || el.data || null : null;
+}
+
 function extract() {
   const r = extractText();
-  if (r.source === "selection" || r.list !== undefined) return r;
-  return { ...r, ...pageMeta(document.querySelector(`[${ROOT_ATTR}]`)) };
+  if (r.source === "selection" || r.list !== undefined || r.pdf) return r;
+  return { ...r, ...pageMeta(document.querySelector(`[${ROOT_ATTR}]`)), embeddedPdf: embeddedPdf() };
 }
 
 function extractText() {

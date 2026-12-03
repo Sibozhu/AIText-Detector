@@ -6,6 +6,7 @@ import { countTextChars, MIN_TEXT_CHARS, shortTextMessage } from "./text_length.
 import { describeMatch } from "./allowlist.js";
 import { getAllow, allowLink, loadAllowlist } from "./allowlist_store.js";
 import { ext } from "./ext.js";
+import { directPdfUrl, isArxivAbstract, looksLikePdf } from "./pdf_url.js";
 
 const $ = (id) => document.getElementById(id);
 const extensionName = ext.i18n.getMessage("extensionName");
@@ -133,9 +134,10 @@ function startWorker() {
 }
 
 // Run one of the helpers that extract.js installed in the page.
-async function inPage(tabId, method, args = []) {
+// frameId names a frame inside the page (a PDF it embeds); without it the helper runs in the top frame.
+async function inPage(tabId, method, args = [], frameId = null) {
   const [{ result }] = await ext.scripting.executeScript({
-    target: { tabId }, args: [method, args],
+    target: frameId == null ? { tabId } : { tabId, frameIds: [frameId] }, args: [method, args],
     func: (method, args) => {
       const api = globalThis.__zhAiDetectPage;
       if (!api) throw new Error("page helper missing");
@@ -391,7 +393,7 @@ function finish(text, isError = false) {
 }
 
 const SOURCE_LABEL = { thread: "讨论页里的各条发言", selection: "页面选中的文字", weixin: "公众号正文", zhihu: "知乎回答正文", readability: "自动识别的正文", page: "页面全部文字", paste: "粘贴的文本",
-  paper: "论文正文", pdf: "PDF 正文", "pdf-file": "本地 PDF 文件" };
+  paper: "论文正文", pdf: "PDF 正文", "pdf-embed": "网页里嵌入的 PDF", "pdf-file": "本地 PDF 文件" };
 
 // A discussion page comes as sections, one per post. Each is chunked on its own so that no chunk mixes two
 // people's writing; posts under the minimum length are left out, as a whole page would be.
@@ -492,7 +494,7 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
     const key = tab.url ? `${tabId}|${tab.url}` : null;
     // Switching back to a PDF that was already read shows the earlier result instead of reading the file again.
     const done = auto ? finished.get(key) : null;
-    if (done?.source === "pdf") { restore(done); return; }
+    if (done?.source === "pdf" || done?.source === "pdf-embed") { restore(done); return; }
     try {
       await ext.scripting.executeScript({ target: { tabId }, files: ["extract.js"] });
     } catch (e) {
@@ -522,8 +524,18 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
       finish("这篇内容在核验名单里,没有运行检测。");
       return;
     }
+    // Too little text of its own, but the page shows a PDF in a frame (a paper's preview page): read the PDF.
+    if (result?.source !== "selection" && countTextChars((result?.paragraphs ?? []).join("\n")) < MIN_TEXT_CHARS) {
+      const framed = await findPdfFrame(tabId, result?.embeddedPdf);
+      if (run !== runSeq) return;
+      if (framed) {
+        await analysePdf({ tabId, url: framed.url, title: result?.title || tab.title, key, auto, force, inPage: framed.frameId != null, frameId: framed.frameId, embedded: true }, run);
+        return;
+      }
+    }
     if (!result?.paragraphs?.length) throw new Error("页面上没有找到可检测的正文");
     const notes = result.references ? ["参考文献没有检测。"] : [];
+    if (result.embeddedPdf && result.source !== "selection") notes.push("这个网页里还嵌入了 PDF,这里只检测了网页上的文字。要检测 PDF,可以在新标签页单独打开它。");
     if (isArxivAbstract(result.url ?? tab.url)) notes.push("这是 arXiv 的摘要页,只检测了摘要。打开 PDF 或 HTML 全文可以检测整篇论文。");
     await analyse({ ...result, tabId, key, auto, allow: hit, notes }, run);
   } catch (e) {
@@ -532,23 +544,22 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
 }
 
 // ---- PDF ---------------------------------------------------------------------
-const arxivPath = (url, re) => { try { const u = new URL(url); return /(^|\.)arxiv\.org$/.test(u.hostname) && re.test(u.pathname); } catch { return false; } };
-const looksLikePdf = (url) => { try { return /\.pdf$/i.test(new URL(url).pathname) || arxivPath(url, /^\/pdf\//); } catch { return false; } };
-const isArxivAbstract = (url) => arxivPath(url, /^\/abs\//);
 const SLICE = 4 << 20;
 const fromBase64 = (b64) => { const bin = atob(b64), out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; };
-const tooLarge = (bytes) => Object.assign(new Error(`这个 PDF 有 ${Math.round(bytes / 1e6)} MB,超过了 ${PDF_MAX_MB} MB 的上限`), { shown: true });
+const tooLarge = (bytes) => Object.assign(new Error(`这个 PDF 有 ${Math.round(bytes / 1e6)} MB,超过了 ${PDF_MAX_MB} MB 的上限`), { shown: true, tooLarge: true });
 
 // The file's bytes: fetched inside the tab (its own origin and cookies) when the page helper runs there,
 // else from here, which works for files served to any origin (arXiv) and, with file access, local files.
-async function pdfBytes(tabId, url, viaPage) {
+// frameId: the frame inside the page that shows the PDF, when the PDF is embedded.
+async function pdfBytes(tabId, url, viaPage, frameId = null) {
   if (viaPage) {
     try {
-      const { size, tooLarge: big } = await inPage(tabId, "pdfOpen", [PDF_MAX_MB * 1e6]);
+      if (frameId != null) await ext.scripting.executeScript({ target: { tabId, frameIds: [frameId] }, files: ["extract.js"] });
+      const { size, tooLarge: big } = await inPage(tabId, "pdfOpen", [PDF_MAX_MB * 1e6], frameId);
       if (big) throw tooLarge(size);
       const out = new Uint8Array(size);
-      for (let at = 0; at < size; at += SLICE) out.set(fromBase64(await inPage(tabId, "pdfSlice", [at, Math.min(size, at + SLICE)])), at);
-      inPage(tabId, "pdfClose").catch(() => {});
+      for (let at = 0; at < size; at += SLICE) out.set(fromBase64(await inPage(tabId, "pdfSlice", [at, Math.min(size, at + SLICE)], frameId)), at);
+      inPage(tabId, "pdfClose", [], frameId).catch(() => {});
       return out;
     } catch (e) { if (e.shown) throw e; /* fall through to a direct read */ }
   }
@@ -580,7 +591,7 @@ let pdfModule = null;
 const loadPdfReader = () => (pdfModule ??= import(new URL("./pdfread.js", import.meta.url).href).catch((e) => { pdfModule = null; throw e; }));
 
 // Reads the PDF's text, then scores it like a page. Highlighting is not possible inside a PDF viewer.
-async function readAndAnalysePdf(getBytes, { title, source, tabId = null, key = null, url = null, auto = false, force = false }, run) {
+async function readAndAnalysePdf(getBytes, { title, source, tabId = null, key = null, url = null, auto = false, force = false, notes: lead = [] }, run) {
   setStatus("读取 PDF…");
   const [bytes, { readPdf }] = await Promise.all([getBytes(), loadPdfReader()]);
   if (run !== runSeq) return;
@@ -593,15 +604,39 @@ async function readAndAnalysePdf(getBytes, { title, source, tabId = null, key = 
     finish("这篇内容在核验名单里,没有运行检测。");
     return;
   }
-  const notes = [];
+  const notes = [...lead];
   if (doc.pagesRead < doc.pages) notes.push(`PDF 共 ${doc.pages} 页,只读取了前 ${doc.pagesRead} 页。`);
   if (doc.references) notes.push("参考文献没有检测。");
   notes.push("PDF 的正文是按版面还原的,页眉页脚、公式、表格和图里的文字已略过,个别段落可能断开或拼接。");
   await analyse({ paragraphs: doc.paragraphs, title: doc.title || title, source, tabId, key, auto, url, allow: hit, locatable: false, notes }, run);
 }
 
-async function analysePdf({ tabId, url, title, key, auto, force, inPage: viaPage }, run) {
-  await readAndAnalysePdf(() => pdfBytes(tabId, url, viaPage), { title, source: "pdf", tabId, key, url, auto, force }, run);
+// embedded: the PDF is shown inside a web page, in the frame frameId, or in a frame the extension cannot
+// script (from another site) when frameId is null.
+async function analysePdf({ tabId, url, title, key, auto, force, inPage: viaPage, frameId = null, embedded = false }, run) {
+  const getBytes = () => pdfBytes(tabId, url, viaPage, frameId).catch((e) => {
+    if (embedded && frameId == null && !e.tooLarge) {
+      throw Object.assign(new Error("这个网页嵌入的 PDF 来自其他网站,扩展没有读取它的权限。可以在新标签页单独打开这个 PDF,再点「检测当前页面」。"), { shown: true });
+    }
+    throw e;
+  });
+  await readAndAnalysePdf(getBytes, { title, source: embedded ? "pdf-embed" : "pdf", tabId, key, url, auto, force, notes: embedded ? ["检测的是网页里嵌入的 PDF。"] : [] }, run);
+}
+
+// The frame inside a page that shows a PDF: the one at `hint` (the page's largest PDF element) when several
+// do. A frame from a site the extension cannot script is not listed, nor is one that has not loaded yet;
+// then the hint alone is returned, and the panel tries to download the file itself.
+async function findPdfFrame(tabId, hint) {
+  let frames = [];
+  try {
+    // injectImmediately: without it the call waits for every frame to load, which a frame below the fold
+    // with loading="lazy", or one whose site never answers, does not do.
+    frames = await ext.scripting.executeScript({ target: { tabId, allFrames: true }, injectImmediately: true, func: () => (document.contentType === "application/pdf" ? location.href : null) });
+  } catch { /* the page's frames could not be listed */ }
+  const pdfs = frames.filter((f) => f.frameId !== 0 && f.result);
+  const f = pdfs.find((x) => x.result === hint) ?? pdfs[0];
+  if (f) return { frameId: f.frameId, url: f.result };
+  return hint && /^(https?|file):/i.test(hint) ? { frameId: null, url: directPdfUrl(hint) } : null;
 }
 
 // A PDF file the reader picked or dropped on the panel.
