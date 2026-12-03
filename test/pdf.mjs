@@ -191,6 +191,13 @@ try {
       if (req.headers["sec-fetch-dest"] === "document") { page(`<div id="viewer">Another viewer</div>`); return; }
       res.writeHead(200, { "content-type": "application/pdf" }); res.end(readFileSync(join(scratch, "en.pdf"))); return;
     }
+    // A site that hands the file over once: the tab gets the PDF, a script asking again gets a verification page.
+    if (req.url === "/once.pdf") {
+      if (req.headers["sec-fetch-dest"] === "document") { res.writeHead(200, { "content-type": "application/pdf" }); res.end(readFileSync(join(scratch, "en.pdf"))); return; }
+      page(`<h1>安全验证</h1>`); return;
+    }
+    // The same site with another viewer showing the PDF: the document is a nearly empty page too.
+    if (req.url === "/once-taken-over.pdf") { page(`<div id="viewer"></div>`); return; }
     if (req.url === "/short.html") { page(`<p>Just a few words.</p>`); return; }
     if (req.url === "/preview.html") { page(`<h1>Paper preview</h1><iframe src="/paper.pdf" width="800" height="600"></iframe>`); return; }
     if (req.url === "/embed.html") { page(`<embed src="/paper.pdf" type="application/pdf" width="800" height="600">`); return; }
@@ -248,6 +255,10 @@ try {
   assert.equal(viewerPdfUrl("chrome-extension://abcdefghijklmnop/viewer.html?pdfurl=https%3A%2F%2Farxiv.org%2Fpdf%2F1901.03407&pdffilename=x.pdf"), "https://arxiv.org/pdf/1901.03407");
   assert.equal(viewerPdfUrl("chrome-extension://abcdefghijklmnop/https://example.org/a.pdf"), "https://example.org/a.pdf");
   for (const url of ["https://example.org/viewer.html?pdfurl=https://x.org/a.pdf", "chrome-extension://abcdefghijklmnop/options.html", ""]) assert.equal(viewerPdfUrl(url), null);
+  for (const path of ["/once.pdf", "/once-taken-over.pdf"]) {
+    out = await detect(`${origin}${path}`);
+    assert.match(out.status, /^这个网站没有把 PDF 再交给扩展.*打开 PDF/, path);
+  }
   ok("a PDF tab that another viewer has taken over is read from its address; a short page that is not a PDF still says 字数不足; a viewer page's address gives the file's");
 
   // A PDF shown inside a page with little text of its own is read instead of the page: from its frame when it

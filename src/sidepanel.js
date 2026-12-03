@@ -547,6 +547,8 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
         return;
       }
     }
+    // A PDF address that could not be read as one (another viewer shows it, and the site refused a second request).
+    if (!result?.paragraphs?.length && looksLikePdf(result?.url ?? tab.url)) throw pdfRefused();
     if (!result?.paragraphs?.length) throw new Error("页面上没有找到可检测的正文");
     const notes = result.references ? ["参考文献没有检测。"] : [];
     if (result.embeddedPdf && result.source !== "selection") notes.push("这个网页里还嵌入了 PDF,这里只检测了网页上的文字。要检测 PDF,可以在新标签页单独打开它。");
@@ -600,6 +602,9 @@ async function pdfBytes(tabId, url, viaPage, frameId = null) {
   return buf;
 }
 
+const isPdfData = (bytes) => { const head = String.fromCharCode(...bytes.subarray(0, 1024)); return head.includes("%PDF-"); };
+const pdfRefused = () => Object.assign(new Error("这个网站没有把 PDF 再交给扩展(返回的是验证或登录页面)。请用 PDF 查看器的下载按钮把文件保存到电脑,再点「打开 PDF」选择它。"), { shown: true });
+
 // pdf.js is loaded on first use only (about 2 MB with its worker).
 let pdfModule = null;
 const loadPdfReader = () => (pdfModule ??= import(new URL("./pdfread.js", import.meta.url).href).catch((e) => { pdfModule = null; throw e; }));
@@ -609,6 +614,8 @@ async function readAndAnalysePdf(getBytes, { title, source, tabId = null, key = 
   setStatus("读取 PDF…");
   const [bytes, { readPdf }] = await Promise.all([getBytes(), loadPdfReader()]);
   if (run !== runSeq) return;
+  // Some sites hand the file over once and answer a second request with a verification or sign-in page.
+  if (source !== "pdf-file" && !isPdfData(bytes)) throw pdfRefused();
   const doc = await readPdf(bytes, { maxPages: PDF_MAX_PAGES, isCancelled: () => run !== runSeq, onPage: (i, n) => { if (run === runSeq) setStatus(`读取 PDF 第 ${i}/${n} 页…`); } });
   if (run !== runSeq) return;
   if (!doc.paragraphs.length) throw Object.assign(new Error("这个 PDF 里没有可以读取的文字,可能是扫描件或图片。"), { shown: true });
