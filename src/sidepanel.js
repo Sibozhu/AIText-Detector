@@ -181,6 +181,8 @@ async function highlightChunk(j, i) {
 
 function renderHlNote() {
   const done = job.hl.filter(Boolean);
+  // A PDF is drawn by the browser's viewer, not as page text: there is nothing to mark. Say so by the switch.
+  if (/^pdf/.test(job.source)) { els.sumHl.hidden = false; els.sumHl.textContent = "PDF 里不能高亮,被标记的句子列在下面。"; return; }
   if (!job.locatable || !els.hl.checked || !done.length) { els.sumHl.hidden = true; return; }
   const ok = done.reduce((a, n) => a + n.found, 0), missed = done.reduce((a, n) => a + n.missed, 0), failed = done.reduce((a, n) => a + (n.failed ?? 0), 0);
   els.sumHl.hidden = false;
