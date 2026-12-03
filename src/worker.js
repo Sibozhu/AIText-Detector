@@ -11,7 +11,7 @@ const MODELS = BASE + "models/";
 const HIDDEN = 768;
 const N_GEN = 11;
 
-let tokenizer, cfg, mapping, embHalf, halfToFloat, session, backendInfo, prefixIds, bosId, eosId;
+let tokenizer, cfg, mapping, embHalf, halfToFloat, embInt8, embScale, session, backendInfo, prefixIds, bosId, eosId;
 let selfCheck, kind, wordpiece, externalData = null, stopLoading = false;
 
 const post = (m) => self.postMessage(m);
@@ -91,7 +91,8 @@ async function forwardSeq(sess, ids, head) {
   const emb = new Float32Array(n * HIDDEN);
   for (let i = 0; i < n; i++) {
     const src = ids[i] * HIDDEN, dst = i * HIDDEN;
-    for (let j = 0; j < HIDDEN; j++) emb[dst + j] = halfToFloat[embHalf[src + j]];
+    if (embInt8) { const scale = embScale[ids[i]]; for (let j = 0; j < HIDDEN; j++) emb[dst + j] = embInt8[src + j] * scale; }
+    else for (let j = 0; j < HIDDEN; j++) emb[dst + j] = halfToFloat[embHalf[src + j]];
   }
   const attn = new BigInt64Array(n).fill(1n);
   const pool = new BigInt64Array(n);
@@ -209,7 +210,8 @@ async function passesSelfCheck(sess) {
   if (seg.length !== selfCheck.segmentation_logits.length) throw new Error("自检文本的逐 token 输出长度与参考不符");
   let dSeg = Math.abs(prop - selfCheck.proportion_logit);
   for (let i = 0; i < seg.length; i++) dSeg = Math.max(dSeg, Math.abs(seg[i] - selfCheck.segmentation_logits[i]));
-  const tol = selfCheck.tolerance;
+  // The 8-bit embedding table moves the logits of the fixed text by a known amount (up to 0.096), so it has its own limit.
+  const tol = embInt8 ? selfCheck.tolerance_int8 ?? selfCheck.tolerance : selfCheck.tolerance;
   return { ok: dBin <= tol && dGen <= tol && dSeg <= tol, dBin, dGen, dSeg };
 }
 
@@ -237,9 +239,17 @@ async function init({ forceBackend, noHalf, allowDownload, prefer, testSources }
     const pre = tokenizer.encode(cfg.prefix).ids;
     if (pre.length !== 2) throw new Error("分词器对空文本的编码与预期不符");
     bosId = pre[0]; eosId = pre[1]; prefixIds = [];
-    if (files.emb.byteLength !== manifest.embeddings.bytes) throw new Error("词表向量文件大小不正确");
-    embHalf = new Uint16Array(files.emb.buffer, files.emb.byteOffset, files.emb.byteLength / 2);
-    halfToFloat = buildHalfTable();
+    const { rows, dim } = manifest.embeddings, { int8, scales, fp16 } = files.emb;
+    if (int8) {
+      // A value is int8 * the scale of its row.
+      if (dim !== HIDDEN || int8.byteLength !== rows * dim || scales.byteLength !== rows * 4) throw new Error("词表向量文件大小不正确");
+      embInt8 = new Int8Array(int8.buffer, int8.byteOffset, int8.byteLength);
+      embScale = new Float32Array(scales.slice().buffer);
+    } else {
+      if (fp16.byteLength !== manifest.embeddings.bytes) throw new Error("词表向量文件大小不正确");
+      embHalf = new Uint16Array(fp16.buffer, fp16.byteOffset, fp16.byteLength / 2);
+      halfToFloat = buildHalfTable();
+    }
     externalData = [{ path: "weights_fp16.bin", data: files.weights }];
     model = await fetchBytes("encoder_graph.onnx");
   } else {
