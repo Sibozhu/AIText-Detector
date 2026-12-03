@@ -9,7 +9,7 @@ import { join } from "node:path";
 import puppeteer from "puppeteer";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { pageInput, pageLines, pdfParagraphs, pdfTitle } from "../src/pdf_text.js";
-import { directPdfUrl, looksLikePdf } from "../src/pdf_url.js";
+import { directPdfUrl, looksLikePdf, viewerPdfUrl } from "../src/pdf_url.js";
 
 let passed = 0;
 const ok = (what) => { passed++; console.log("ok  ", what); };
@@ -177,6 +177,13 @@ try {
     // the same with the PDF from another site, and an article that also embeds one.
     const page = (body) => { res.writeHead(200, { "content-type": "text/html; charset=utf-8" }); res.end(`<!doctype html><meta charset="utf-8"><title>Preview</title>${body}`); };
     const elsewhere = `http://localhost:${server.address().port}`;
+    // What a tab looks like once another PDF viewer has taken the file over: the document is a nearly empty page,
+    // while the address still serves the PDF to a script that asks for it. The address has no .pdf, as on arXiv.
+    if (req.url === "/pdf/taken-over") {
+      if (req.headers["sec-fetch-dest"] === "document") { page(`<div id="viewer">Another viewer</div>`); return; }
+      res.writeHead(200, { "content-type": "application/pdf" }); res.end(readFileSync(join(scratch, "en.pdf"))); return;
+    }
+    if (req.url === "/short.html") { page(`<p>Just a few words.</p>`); return; }
     if (req.url === "/preview.html") { page(`<h1>Paper preview</h1><iframe src="/paper.pdf" width="800" height="600"></iframe>`); return; }
     if (req.url === "/embed.html") { page(`<embed src="/paper.pdf" type="application/pdf" width="800" height="600">`); return; }
     if (req.url === "/elsewhere.html") { page(`<h1>Paper preview</h1><iframe src="${elsewhere}/paper.pdf" width="800" height="600"></iframe>`); return; }
@@ -223,6 +230,17 @@ try {
   assert.deepEqual(out.input.paragraphs, en.paragraphs);
   assert.ok(out.input.notes.includes("参考文献没有检测。"));
   ok("a PDF open in a tab is read by the side panel: the same paragraphs, references skipped, nothing to highlight");
+
+  // Another extension showing the PDF (Adobe Acrobat's): the document is not a PDF, its address is.
+  out = await detect(`${origin}/pdf/taken-over`);
+  assert.equal(out.input.source, "pdf");
+  assert.deepEqual(out.input.paragraphs, en.paragraphs);
+  out = await detect(`${origin}/short.html`);
+  assert.match(out.status, /字数不足/);
+  assert.equal(viewerPdfUrl("chrome-extension://abcdefghijklmnop/viewer.html?pdfurl=https%3A%2F%2Farxiv.org%2Fpdf%2F1901.03407&pdffilename=x.pdf"), "https://arxiv.org/pdf/1901.03407");
+  assert.equal(viewerPdfUrl("chrome-extension://abcdefghijklmnop/https://example.org/a.pdf"), "https://example.org/a.pdf");
+  for (const url of ["https://example.org/viewer.html?pdfurl=https://x.org/a.pdf", "chrome-extension://abcdefghijklmnop/options.html", ""]) assert.equal(viewerPdfUrl(url), null);
+  ok("a PDF tab that another viewer has taken over is read from its address; a short page that is not a PDF still says 字数不足; a viewer page's address gives the file's");
 
   // A PDF shown inside a page with little text of its own is read instead of the page: from its frame when it
   // is from the page's site, else downloaded by the panel when its site serves it to any origin.
