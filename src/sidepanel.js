@@ -6,7 +6,7 @@ import { countTextChars, MIN_TEXT_CHARS, shortTextMessage } from "./text_length.
 import { describeMatch } from "./allowlist.js";
 import { getAllow, allowLink, loadAllowlist } from "./allowlist_store.js";
 import { ext } from "./ext.js";
-import { directPdfUrl, isArxivAbstract, looksLikePdf } from "./pdf_url.js";
+import { directPdfUrl, isArxivAbstract, looksLikePdf, viewerPdfUrl } from "./pdf_url.js";
 
 const $ = (id) => document.getElementById(id);
 const extensionName = ext.i18n.getMessage("extensionName");
@@ -181,6 +181,8 @@ async function highlightChunk(j, i) {
 
 function renderHlNote() {
   const done = job.hl.filter(Boolean);
+  // A PDF is drawn by the browser's viewer, not as page text: there is nothing to mark. Say so by the switch.
+  if (/^pdf/.test(job.source)) { els.sumHl.hidden = false; els.sumHl.textContent = "PDF 里不能高亮,被标记的句子列在下面。"; return; }
   if (!job.locatable || !els.hl.checked || !done.length) { els.sumHl.hidden = true; return; }
   const ok = done.reduce((a, n) => a + n.found, 0), missed = done.reduce((a, n) => a + n.missed, 0), failed = done.reduce((a, n) => a + (n.failed ?? 0), 0);
   els.sumHl.hidden = false;
@@ -500,6 +502,9 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
     } catch (e) {
       // Firefox shows PDFs in a viewer no extension can script: read the file from here instead.
       if (looksLikePdf(tab.url)) { await analysePdf({ tabId, url: tab.url, title: tab.title, key, auto, force, inPage: false }, run); return; }
+      // Another extension's PDF viewer page, which names the file in its address.
+      const wrapped = viewerPdfUrl(tab.url);
+      if (wrapped) { await analysePdf({ tabId, url: directPdfUrl(wrapped), title: tab.title, key, auto, force, inPage: false }, run); return; }
       throw e;
     }
     try { await inPage(tabId, "clearHighlights"); } catch { /* nothing to clear */ }
@@ -526,6 +531,12 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
     }
     // Too little text of its own, but the page shows a PDF in a frame (a paper's preview page): read the PDF.
     if (result?.source !== "selection" && countTextChars((result?.paragraphs ?? []).join("\n")) < MIN_TEXT_CHARS) {
+      // The tab itself may be a PDF that another viewer (Adobe Acrobat's extension) has taken over: the document
+      // then does not say so, but its address still serves the file.
+      let own = false;
+      try { own = await inPage(tabId, "pdfProbe"); } catch { /* not reachable: carry on as a page */ }
+      if (run !== runSeq) return;
+      if (own) { await analysePdf({ tabId, url: result?.url ?? tab.url, title: tab.title, key, auto, force, inPage: true }, run); return; }
       const framed = await findPdfFrame(tabId, result?.embeddedPdf);
       if (run !== runSeq) return;
       if (framed) {

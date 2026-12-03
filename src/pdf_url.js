@@ -14,3 +14,15 @@ export function directPdfUrl(url) {
   u.pathname = u.pathname.replace(/\.pdf$/i, "");
   return u.href;
 }
+
+// The PDF's own address when a tab shows it through another extension's viewer page
+// (chrome-extension://…/viewer.html?pdfurl=https%3A%2F%2F…), or null.
+export function viewerPdfUrl(url) {
+  try {
+    const u = new URL(url);
+    if (!/^(chrome|moz)-extension:$/.test(u.protocol)) return null;
+    for (const v of u.searchParams.values()) if (/^https?:\/\//i.test(v)) return v;
+    const rest = decodeURIComponent(u.pathname.slice(1));
+    return /^https?:\/\//i.test(rest) ? rest + u.search : null;
+  } catch { return null; }
+}

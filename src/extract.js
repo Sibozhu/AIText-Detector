@@ -357,5 +357,15 @@ function pdfSlice(from, to) {
   return btoa(bin);
 }
 function pdfClose() { pdfBytes = null; }
+// Whether this page's own address serves a PDF. Asked when the page has almost no text: with another PDF
+// viewer installed (Adobe Acrobat's extension takes PDFs over from Chrome's), the document no longer says it is
+// one. Only the response's headers are read.
+async function pdfProbe() {
+  if (!/^https?:$/.test(location.protocol)) return false;
+  const res = await fetch(location.href, { credentials: "include" });
+  const type = res.headers.get("content-type") || "";
+  res.body?.cancel().catch(() => {});
+  return res.ok && /^application\/(x-)?pdf\b/i.test(type);
+}
 
-globalThis.__zhAiDetectPage = { extract, highlightSentences, clearHighlights, locate, locateSentence, pdfOpen, pdfSlice, pdfClose };
+globalThis.__zhAiDetectPage = { extract, highlightSentences, clearHighlights, locate, locateSentence, pdfOpen, pdfSlice, pdfClose, pdfProbe };
