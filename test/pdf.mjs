@@ -9,6 +9,7 @@ import { join } from "node:path";
 import puppeteer from "puppeteer";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { pageInput, pageLines, pdfParagraphs, pdfTitle } from "../src/pdf_text.js";
+import { directPdfUrl, looksLikePdf } from "../src/pdf_url.js";
 
 let passed = 0;
 const ok = (what) => { passed++; console.log("ok  ", what); };
@@ -117,6 +118,16 @@ ${paras.map((p) => `<p>${p}</p>`).join("\n")}
 <h2>${lang === "zh" ? "参考文献" : "References"}</h2>${REFS.map((r) => `<p style="text-indent:0">${r}</p>`).join("")}
 </main>`;
 
+{
+  for (const url of ["https://example.org/a/paper.pdf", "https://example.org/paper.PDF?download=1", "https://example.org/paper.pdf#page=2", "https://arxiv.org/pdf/1706.03762", "https://arxiv.org/pdf/1706.03762v5.pdf", "https://export.arxiv.org/pdf/cs/0112017"]) assert.ok(looksLikePdf(url), url);
+  // A PDF.js viewer page names the file in its query; the page itself is HTML.
+  for (const url of ["https://example.org/viewer.html?file=/paper.pdf", "https://arxiv.org/abs/1706.03762", "https://notarxiv.org/pdf/1706.03762", "https://example.org/pdf/1", "about:blank", ""]) assert.ok(!looksLikePdf(url), url);
+  assert.equal(directPdfUrl("https://arxiv.org/pdf/1706.03762v5.pdf"), "https://arxiv.org/pdf/1706.03762v5");
+  assert.equal(directPdfUrl("https://arxiv.org/pdf/1706.03762.pdf#page=3"), "https://arxiv.org/pdf/1706.03762#page=3");
+  for (const url of ["https://arxiv.org/pdf/1706.03762", "https://example.org/pdf/paper.pdf", "file:///tmp/paper.pdf"]) assert.equal(directPdfUrl(url), url);
+  ok("a PDF is told by its address: a .pdf path or an arXiv /pdf/ address, not a viewer page; arXiv's .pdf form is downloaded from the address it redirects to");
+}
+
 const scratch = mkdtempSync(join(tmpdir(), "zhihuman-pdf-"));
 const browser = await puppeteer.launch({ headless: true, enableExtensions: true, pipe: true, args: ["--no-sandbox"] });
 let server;
@@ -170,6 +181,12 @@ try {
     if (req.url === "/embed.html") { page(`<embed src="/paper.pdf" type="application/pdf" width="800" height="600">`); return; }
     if (req.url === "/elsewhere.html") { page(`<h1>Paper preview</h1><iframe src="${elsewhere}/paper.pdf" width="800" height="600"></iframe>`); return; }
     if (req.url === "/elsewhere-open.html") { page(`<h1>Paper preview</h1><iframe src="${elsewhere}/open.pdf" width="800" height="600"></iframe>`); return; }
+    // A frame that has not loaded when the page is checked: below the fold with loading="lazy".
+    if (req.url === "/lazy.html") { page(`<h1>Paper preview</h1><div style="height:6000px"></div><iframe src="/paper.pdf" width="800" height="600" loading="lazy"></iframe>`); return; }
+    if (req.url === "/lazy-other.html") { page(`<h1>Short page</h1><div style="height:6000px"></div><iframe src="/html/2401.00001" width="800" height="600" loading="lazy"></iframe>`); return; }
+    // A PDF.js viewer page in a frame: an HTML page whose address ends in the file's name.
+    if (req.url === "/viewer.html?file=/paper.pdf") { page(`<div id="viewer">Loading…</div>`); return; }
+    if (req.url === "/viewer-page.html") { page(`<h1>Paper preview</h1><iframe src="/viewer.html?file=/paper.pdf" width="800" height="600"></iframe>`); return; }
     if (req.url === "/article.html") { page(`<article><h1>What Small Libraries Do</h1>${EN.map((p) => `<p>${p}</p>`).join("")}</article><iframe src="/paper.pdf" width="800" height="600"></iframe>`); return; }
     if (req.url === "/html/2401.00001") { res.writeHead(200, { "content-type": "text/html; charset=utf-8" }); res.end(latexml); return; }
     res.writeHead(404); res.end();
@@ -228,6 +245,17 @@ try {
   assert.match(out.input.paragraphs.join("\n"), /small libraries/i);
   assert.ok(out.input.notes.includes("这个网页里还嵌入了 PDF,这里只检测了网页上的文字。要检测 PDF,可以在新标签页单独打开它。"));
   ok("an embedded PDF from a site the extension may not read says to open it in its own tab; an article that also embeds a PDF is checked as an article, with a note");
+
+  // A frame that has not loaded yet does not hold the check up: its PDF is downloaded by the panel, and a
+  // short page with some other unloaded frame is still reported as too short.
+  out = await detect(`${origin}/lazy.html`);
+  assert.equal(out.input.source, "pdf-embed");
+  assert.deepEqual(out.input.paragraphs, en.paragraphs);
+  out = await detect(`${origin}/lazy-other.html`);
+  assert.match(out.status, /^字数不足/);
+  out = await detect(`${origin}/viewer-page.html`);
+  assert.match(out.status, /^字数不足/);
+  ok("a frame that has not loaded yet does not hold the check up; a viewer page in a frame is not taken for a PDF");
 
   // Where the tab cannot be scripted (Firefox's PDF viewer) the panel downloads the file itself, from an origin
   // it has no permission for (localhost was never granted, 127.0.0.1 was).

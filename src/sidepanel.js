@@ -6,6 +6,7 @@ import { countTextChars, MIN_TEXT_CHARS, shortTextMessage } from "./text_length.
 import { describeMatch } from "./allowlist.js";
 import { getAllow, allowLink, loadAllowlist } from "./allowlist_store.js";
 import { ext } from "./ext.js";
+import { directPdfUrl, isArxivAbstract, looksLikePdf } from "./pdf_url.js";
 
 const $ = (id) => document.getElementById(id);
 const extensionName = ext.i18n.getMessage("extensionName");
@@ -543,9 +544,6 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
 }
 
 // ---- PDF ---------------------------------------------------------------------
-const arxivPath = (url, re) => { try { const u = new URL(url); return /(^|\.)arxiv\.org$/.test(u.hostname) && re.test(u.pathname); } catch { return false; } };
-const looksLikePdf = (url) => { try { return /\.pdf$/i.test(new URL(url).pathname) || arxivPath(url, /^\/pdf\//); } catch { return false; } };
-const isArxivAbstract = (url) => arxivPath(url, /^\/abs\//);
 const SLICE = 4 << 20;
 const fromBase64 = (b64) => { const bin = atob(b64), out = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i); return out; };
 const tooLarge = (bytes) => Object.assign(new Error(`这个 PDF 有 ${Math.round(bytes / 1e6)} MB,超过了 ${PDF_MAX_MB} MB 的上限`), { shown: true, tooLarge: true });
@@ -626,17 +624,19 @@ async function analysePdf({ tabId, url, title, key, auto, force, inPage: viaPage
 }
 
 // The frame inside a page that shows a PDF: the one at `hint` (the page's largest PDF element) when several
-// do. A frame from a site the extension cannot script is not listed; then the hint alone is returned, and
-// the panel tries to download the file itself.
+// do. A frame from a site the extension cannot script is not listed, nor is one that has not loaded yet;
+// then the hint alone is returned, and the panel tries to download the file itself.
 async function findPdfFrame(tabId, hint) {
   let frames = [];
   try {
-    frames = await ext.scripting.executeScript({ target: { tabId, allFrames: true }, func: () => (document.contentType === "application/pdf" ? location.href : null) });
+    // injectImmediately: without it the call waits for every frame to load, which a frame below the fold
+    // with loading="lazy", or one whose site never answers, does not do.
+    frames = await ext.scripting.executeScript({ target: { tabId, allFrames: true }, injectImmediately: true, func: () => (document.contentType === "application/pdf" ? location.href : null) });
   } catch { /* the page's frames could not be listed */ }
   const pdfs = frames.filter((f) => f.frameId !== 0 && f.result);
   const f = pdfs.find((x) => x.result === hint) ?? pdfs[0];
   if (f) return { frameId: f.frameId, url: f.result };
-  return hint && /^(https?|file):/i.test(hint) ? { frameId: null, url: hint } : null;
+  return hint && /^(https?|file):/i.test(hint) ? { frameId: null, url: directPdfUrl(hint) } : null;
 }
 
 // A PDF file the reader picked or dropped on the panel.

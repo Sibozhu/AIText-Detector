@@ -2,6 +2,7 @@
 import { Readability } from "@mozilla/readability";
 import { ANSWER_CARDS, cardMeta, questionRoute } from "./zhihu_cards.js";
 import { occurrences, rangeAt, strip, textIndex } from "./text_ranges.js";
+import { looksLikePdf } from "./pdf_url.js";
 
 const BLOCK = "p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,td,figcaption";
 
@@ -123,7 +124,7 @@ function extractLatexml(base) {
 // The address of a PDF the page shows in an <embed>, <object> or <iframe> (the largest one in view), or null.
 // The side panel reads it when the page has too little text of its own, as on a paper's preview page.
 function embeddedPdf() {
-  const isPdf = (el) => /^application\/pdf$/i.test(el.type || "") || /\.pdf(?:$|[?#])/i.test(el.src || el.data || "");
+  const isPdf = (el) => /^application\/pdf$/i.test(el.type || "") || looksLikePdf(el.src || el.data || "");
   const el = mostVisible([...document.querySelectorAll("embed, object, iframe")].filter(isPdf));
   return el ? el.src || el.data || null : null;
 }
