@@ -63,7 +63,11 @@ let jobSeq = 0, job = null;
 let lastInput = null; // what the last run was about to score, for tests
 let runSeq = 0;      // bumped whenever a run is started or abandoned; stale async steps check it
 let scoring = false; // true while the worker is working through the current job
-const highlightedTabs = new Set();
+const HIGHLIGHT_SETTING = "page-highlights";
+function highlightsOn() {
+  try { return localStorage.getItem(HIGHLIGHT_SETTING) !== "0"; } catch { return els.hl.checked; }
+}
+els.hl.checked = highlightsOn();
 const finished = new Map(); // "tabId|url" -> finished job, so switching back to a page does not re-run inference
 const FINISHED_MAX = 20;
 let follow = false, followTimer = null, myWindowId = null;
@@ -170,19 +174,18 @@ function fmtP(p) {
 
 async function highlightChunk(j, i) {
   const r = j.results[i];
-  if (!j.locatable || !els.hl.checked || !r) return;
+  if (!j.locatable || !r) return;
   const text = j.chunks[i];
   const items = flaggedSentences(r).map((x) => ({ ...pageItem(text, x), level: sentLevel(x.mean) }));
   if (!items.length) return;
   try {
-    const n = await inPage(j.tabId, "highlightSentences", [items, anchorOf(text, r)]);
-    j.hl[i] = n;
-    if (n.found > 0) highlightedTabs.add(j.tabId);
+    j.hl[i] = await inPage(j.tabId, "highlightSentences", [items, anchorOf(text, r)]);
   } catch { j.hl[i] = { found: 0, missed: 0, failed: items.length }; }
   if (j === job) renderHlNote();
 }
 
 function renderHlNote() {
+  if (!job) { els.sumHl.hidden = true; return; }
   const done = job.hl.filter(Boolean);
   // A PDF is drawn by the browser's viewer, not as page text: there is nothing to mark. Say so by the switch.
   if (/^pdf/.test(job.source)) { els.sumHl.hidden = false; els.sumHl.textContent = "PDF 里不能高亮,被标记的句子列在下面。"; return; }
@@ -193,12 +196,6 @@ function renderHlNote() {
     ? `网页已变化或权限失效,有 ${failed} 个句子没能在网页中高亮。`
     : missed ? `已在网页中高亮 ${ok} 个句子;另有 ${missed} 个在网页中没有找到对应文字。`
     : `已在网页中高亮 ${ok} 个句子。`;
-}
-
-async function clearHighlights() {
-  const tabs = [...highlightedTabs]; highlightedTabs.clear();
-  for (const id of tabs) { try { await inPage(id, "clearHighlights"); } catch { /* tab closed or navigated */ } }
-  if (job) { job.hl = new Array(job.chunks.length); els.sumHl.hidden = true; }
 }
 
 // The heading of a post on a discussion page, shown above its first chunk with that post's own totals.
@@ -472,6 +469,7 @@ function beginRun() {
   if (scoring && job && worker) worker.postMessage({ type: "cancel", job: job.id });
   scoring = false;
   setBusy(true); els.list.replaceChildren(); els.summary.hidden = true; job = null;
+  renderHlNote();
   if (els.allowBox) els.allowBox.hidden = true;
   document.body.dataset.state = "running";
   return ++runSeq;
@@ -510,8 +508,7 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
       if (wrapped) { await analysePdf({ tabId, url: directPdfUrl(wrapped), title: tab.title, key, auto, force, inPage: false }, run); return; }
       throw e;
     }
-    try { await inPage(tabId, "clearHighlights"); } catch { /* nothing to clear */ }
-    highlightedTabs.delete(tabId);
+    await inPage(tabId, "resetHighlights", [highlightsOn()]);
     const result = await inPage(tabId, "extract");
     if (run !== runSeq) return;
     if (result?.pdf) { await analysePdf({ tabId, url: result.url ?? tab.url, title: result.title || tab.title, key, auto, force, inPage: true }, run); return; }
@@ -773,10 +770,20 @@ function feedbackUrl() {
   const a = $("feedback"); a.href = feedbackUrl();
   for (const type of ["pointerdown", "focus"]) a.addEventListener(type, () => { a.href = feedbackUrl(); }); // the engine may have loaded since
 }
-els.hl.addEventListener("change", async () => {
-  if (!els.hl.checked) { await clearHighlights(); return; }
-  if (!job?.locatable) return;
-  for (let i = 0; i < job.results.length; i++) await highlightChunk(job, i);
+els.hl.addEventListener("change", () => {
+  try { localStorage.setItem(HIGHLIGHT_SETTING, els.hl.checked ? "1" : "0"); } catch { /* storage unavailable */ }
+  renderHlNote();
+  toEngine({ t: "settings" });
+  // A page may still be showing results from a panel that has since been closed.
+  ext.tabs.query({}).then((tabs) => {
+    const visible = highlightsOn();
+    for (const { id } of tabs) ext.tabs.sendMessage(id, { type: "page-highlights", visible }).catch(() => {});
+  }).catch(() => {});
+});
+window.addEventListener("storage", (e) => {
+  if (e.key !== HIGHLIGHT_SETTING) return;
+  els.hl.checked = highlightsOn();
+  renderHlNote();
 });
 els.stop.addEventListener("click", () => {
   if (scoring && job && worker) {
