@@ -12,7 +12,7 @@ const SOME_PCT = 10; // share of flagged text at which a card not judged AI is s
 // A card key ("answer:123", "article:456") as the allowlist files the same content.
 const allowKey = (key) => { const m = /^(answer|article):(\d+)$/.exec(key); return m ? `zhihu-${m[1]}:${m[2]}` : null; };
 
-export function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds, isEnabled, onStats, bilingual, minHan = 0.1, nonChineseTip = "这段文字基本不是中文,当前模型只适用于中文,没有检测。", disabledTip, disabledReason, allowlist, allowLink, onActivity }) {
+export function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds, isEnabled, highlightsOn, onStats, bilingual, minHan = 0.1, nonChineseTip = "这段文字基本不是中文,当前模型只适用于中文,没有检测。", disabledTip, disabledReason, allowlist, allowLink, onActivity }) {
   const ports = new Set();
   const queue = [];           // { port, key, chunks }
   const cache = new Map();    // key|length -> { result, flagged }: the summary, and the flagged sentences for highlighting
@@ -41,7 +41,8 @@ export function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds, i
     });
     return out;
   }
-  const hello = () => ({ enabled: isEnabled(), tip: disabledTip?.() ?? null, reason: disabledReason?.() ?? null });
+  const settings = (enabled = isEnabled(), tip = disabledTip?.() ?? null, reason = disabledReason?.() ?? null) =>
+    ({ enabled, tip, reason, highlights: highlightsOn?.() !== false });
   const send = (port, m) => { try { port.postMessage(m); } catch { /* tab gone */ } };
 
   async function next() {
@@ -83,7 +84,8 @@ export function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds, i
 
   // With no arguments, the current state is read from the callbacks given to initFeed.
   function setEnabled(on = isEnabled(), tip = disabledTip?.() ?? null, reason = disabledReason?.() ?? null) {
-    for (const p of ports) send(p, { type: "enabled", enabled: on, tip, reason });
+    const message = { type: "enabled", ...settings(on, tip, reason) };
+    for (const p of ports) send(p, message);
     if (!on) queue.length = 0;
     else next();
   }
@@ -91,7 +93,7 @@ export function initFeed({ ensureWorker, postToWorker, chunkStats, thresholds, i
   function attachPort(port) {
     if (port.name !== "zhihu-feed") return;
     ports.add(port);
-    send(port, { type: "hello", ...hello() });
+    send(port, { type: "hello", ...settings() });
     port.onMessage.addListener((m) => {
       if (m?.type === "stats" && m.stats) { onStats?.(port.sender?.tab?.id, m.stats); return; }
       if ((m?.type !== "score" && m?.type !== "detail") || typeof m.key !== "string" || !Array.isArray(m.paragraphs)) return;

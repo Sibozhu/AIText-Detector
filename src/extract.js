@@ -3,6 +3,7 @@ import { Readability } from "@mozilla/readability";
 import { ANSWER_CARDS, cardMeta, questionRoute } from "./zhihu_cards.js";
 import { occurrences, rangeAt, strip, textIndex } from "./text_ranges.js";
 import { looksLikePdf } from "./pdf_url.js";
+import { ext } from "./ext.js";
 
 const BLOCK = "p,li,h1,h2,h3,h4,h5,h6,blockquote,pre,td,figcaption";
 
@@ -295,17 +296,33 @@ function highlightSentences(items, anchor) {
     if (dupe) { missed++; return; }
     seen.add(range);
     const level = items[k].level, name = HL_NAMES[level] ?? HL_NAMES.weak;
-    let hl = CSS.highlights.get(name);
-    if (!hl) { hl = new Highlight(); hl.priority = level === "strong" ? 2 : 1; CSS.highlights.set(name, hl); }
+    let hl = sentenceHighlights.get(name);
+    if (!hl) {
+      hl = new Highlight();
+      hl.priority = level === "strong" ? 2 : 1;
+      sentenceHighlights.set(name, hl);
+      if (highlightsVisible) CSS.highlights.set(name, hl);
+    }
     hl.add(range); found++;
   });
   return { found, missed };
 }
 
-function clearHighlights() {
-  let n = 0;
-  for (const name of Object.values(HL_NAMES)) { n += globalThis.CSS?.highlights?.get(name)?.size ?? 0; globalThis.CSS?.highlights?.delete(name); }
-  return n;
+const sentenceHighlights = new Map();
+let highlightsVisible = true;
+
+function setHighlightsVisible(visible) {
+  highlightsVisible = visible;
+  for (const [name, hl] of sentenceHighlights) {
+    if (visible) CSS.highlights.set(name, hl);
+    else CSS.highlights.delete(name);
+  }
+}
+
+function resetHighlights(visible) {
+  setHighlightsVisible(false);
+  sentenceHighlights.clear();
+  highlightsVisible = visible;
 }
 
 function locate(parts) {
@@ -368,4 +385,9 @@ async function pdfProbe() {
   return res.ok && /^application\/(x-)?pdf\b/i.test(type);
 }
 
-globalThis.__zhAiDetectPage = { extract, highlightSentences, clearHighlights, locate, locateSentence, pdfOpen, pdfSlice, pdfClose, pdfProbe };
+if (!globalThis.__zhAiDetectPage) {
+  globalThis.__zhAiDetectPage = { extract, highlightSentences, resetHighlights, locate, locateSentence, pdfOpen, pdfSlice, pdfClose, pdfProbe };
+  ext?.runtime?.onMessage?.addListener((m) => {
+    if (m?.type === "page-highlights") setHighlightsVisible(m.visible);
+  });
+}

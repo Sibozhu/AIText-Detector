@@ -115,6 +115,7 @@ const TIPS = {
 const feed = initFeed({
   bilingual: BILINGUAL && ENGLISH, ...(BILINGUAL && !ENGLISH ? { minHan: MIN_HAN, nonChineseTip: ENGLISH_OFF_TEXT } : {}), allowlist: getAllow, allowLink, onActivity: touch,
   isEnabled: () => disabledReason() == null, disabledReason, disabledTip: () => TIPS[disabledReason()] ?? null,
+  highlightsOn: () => flag("page-highlights", true),
   ensureWorker: () => { if (phase === "none") start({ allowDownload: false }); return whenReady; },
   postToWorker: (m) => worker?.postMessage(m),
   chunkStats: (r) => summarizeChunk(r, thresholds.token, thresholds.strong),
