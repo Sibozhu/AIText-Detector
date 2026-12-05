@@ -43,23 +43,8 @@ try {
     await page.goto(url);
     return page;
   }
-  const page = await openPage(articleUrl, article);
-  await extension.triggerAction(page);
-  const panel = await (await browser.waitForTarget((t) => t.url() === `chrome-extension://${id}/sidepanel.html`)).asPage();
-  await panel.waitForSelector("#model-box[hidden]");
-  await panel.click("#btn-page");
   const hasMarks = (name) => (CSS.highlights.get(name)?.size ?? 0) > 0;
   const articleMark = "zh-ai-strong", cardMark = "zhai-card-strong";
-  await page.waitForFunction(hasMarks, { timeout: 5000 }, articleMark);
-  const job = await panel.evaluate(() => window.__zhAiDetect.job.id);
-  await panel.click("#opt-hl");
-  await page.waitForFunction(() => !CSS.highlights.get("zh-ai-strong")?.size, { timeout: 5000 });
-  assert.equal(await panel.$eval("#sum-hl", (el) => getComputedStyle(el).display), "none");
-  await panel.click("#opt-hl");
-  await page.waitForFunction(hasMarks, { timeout: 5000 }, articleMark);
-  assert.equal(await panel.evaluate(() => window.__zhAiDetect.job.id), job);
-  console.log("The side-panel switch hides and restores article highlights without another analysis.");
-
   const second = answerHtml(answers[1]);
   const folded = second.replace('class="RichContent"', 'class="RichContent is-collapsed"')
     .replace("</article>", '<button class="ContentItem-more">阅读全文</button></article>');
@@ -71,11 +56,33 @@ try {
   }));
   const badge = '[name="201"] .zhai-badge';
   await zhihu.waitForSelector(`${badge}[data-state="done"]`);
+  const score = await zhihu.$eval(badge, (el) => el.textContent);
+  await zhihu.click(badge);
+  await zhihu.waitForSelector(`${badge}[data-hint*="在网页中高亮"]`);
+  assert.equal(await zhihu.evaluate(hasMarks, cardMark), false);
+
+  const page = await openPage(articleUrl, article);
+  await extension.triggerAction(page);
+  const panel = await (await browser.waitForTarget((t) => t.url() === `chrome-extension://${id}/sidepanel.html`)).asPage();
+  await panel.waitForSelector("#model-box[hidden]");
+  assert.equal(await panel.$eval("#opt-hl", (el) => el.checked), false);
+  await panel.click("#btn-page");
+  await panel.waitForFunction(() => window.__zhAiDetect.job?.hl.some(Boolean), { timeout: 5000 });
+  assert.equal(await page.evaluate(hasMarks, articleMark), false);
+  const job = await panel.evaluate(() => window.__zhAiDetect.job.id);
+  console.log("A fresh installation starts with highlights off for article analysis and background Zhihu scoring.");
+
+  await panel.click("#opt-hl");
+  await page.waitForFunction(hasMarks, { timeout: 5000 }, articleMark);
+  assert.equal(await panel.evaluate(() => window.__zhAiDetect.job.id), job);
+  await zhihu.bringToFront();
+  await zhihu.waitForFunction((selector) => document.querySelector(selector).title.includes("展开全文"), {}, badge);
   await zhihu.click(badge);
   await zhihu.waitForFunction(hasMarks, { timeout: 5000 }, cardMark);
-  const score = await zhihu.$eval(badge, (el) => el.textContent);
   await panel.click("#opt-hl");
   assert.equal(await panel.$eval("#opt-hl", (el) => el.checked), false);
+  await page.waitForFunction(() => !CSS.highlights.get("zh-ai-strong")?.size, { timeout: 5000 });
+  assert.equal(await panel.$eval("#sum-hl", (el) => getComputedStyle(el).display), "none");
   await zhihu.waitForFunction(() => !CSS.highlights.get("zhai-card-strong")?.size, { timeout: 5000 });
   assert.equal(await zhihu.$eval(badge, (el) => el.textContent), score);
   assert.equal(await zhihu.$eval(badge, (el) => el.getAttribute("aria-pressed")), "false");
@@ -100,6 +107,8 @@ try {
   await panel.click("#opt-hl");
   await zhihu.waitForFunction((selector) => document.querySelector(selector).title.includes("展开全文"), {}, badge);
   assert.equal(await zhihu.evaluate(hasMarks, cardMark), false);
+  await panel.reload();
+  assert.equal(await panel.$eval("#opt-hl", (el) => el.checked), true);
   console.log("Reopening the panel keeps the preference, and re-enabling respects manual card dismissal.");
 } finally {
   await browser.close();
