@@ -82,6 +82,15 @@ A PDF embedded in a web page (a paper's preview page, for example) can be checke
 
 For a PDF on your computer, click **打开 PDF** under the text box or drop the file on the side panel. arXiv's HTML version (`arxiv.org/html/…`) is read as a web page, without authors, equations, tables, footnotes and references, and can be highlighted.
 
+## Bilibili videos
+
+Open a Bilibili video page (`www.bilibili.com/video/BV…`), click the ZhiHuman toolbar icon, then **检测当前页面**. The side panel reads the video's subtitles and scores them: a Chinese track the uploader provided if there is one, otherwise Bilibili's AI subtitles (automatic speech recognition). Chinese subtitles that Bilibili machine-translated from another language are not checked: machine-translated text is AI-written whoever spoke. For a video in several parts, the part being shown is checked. Click a flagged passage to take the video there.
+
+- Only videos with subtitles can be checked. Bilibili gives subtitles to logged-in users only; when you are not logged in, the side panel asks you to log in first.
+- Bilibili's AI subtitles have no punctuation, so their results are given per passage (about 80 to 300 characters); punctuated uploaded subtitles are scored per sentence. Nothing is highlighted on the page.
+- Only the subtitle text is checked: a video read from an AI-written script is more likely to show AI signals; unscripted speech usually does not. Recognition errors in AI subtitles affect the result.
+- Select text on a video page (the description, for example) and check the page to score only that text.
+
 ## Browse Zhihu answers
 
 The Chrome extension and Tampermonkey show a badge per Zhihu answer. The home feed and search results show badges to the right of card titles. Narrow cards can wrap the badge onto the next line. On question pages, badges are right-aligned below each answer's author row. More answers are queued as you scroll.
@@ -104,6 +113,7 @@ If you have evidence of a false positive, [submit an allowlist request](https://
 - Model downloads can switch between Hugging Face and ModelScope and resume after an interruption. Chrome verifies the files with SHA-256. You can remove the model from the side panel.
 - The extension includes the allowlist and downloads updates at most once a day. Matching happens locally. Opening the prefilled review form sends the detected page URL and title to GitHub.
 - To check a PDF, the extension requests the file once more from the site that serves it (the same request the browser made to open it) and parses it in the side panel. The file is not sent anywhere else.
+- To check a Bilibili video, the extension asks Bilibili for the video's details and subtitles from the video page (the same requests the player makes to show subtitles, with your Bilibili login). The subtitles are checked in the side panel and not sent anywhere else.
 - The toolbar action grants access to the current page. Zhihu badges use permission for `www.zhihu.com`. The extension requests access to other sites when you enable automatic checking on tab switches.
 
 [Privacy policy (Chinese)](https://sibozhu.github.io/ZhiHuman/privacy/)

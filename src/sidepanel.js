@@ -8,6 +8,8 @@ import { getAllow, allowLink, loadAllowlist } from "./allowlist_store.js";
 import { ext } from "./ext.js";
 import { ENGLISH, ENGLISH_OFF_TEXT, MIN_HAN, hanShare } from "./language.js";
 import { directPdfUrl, isArxivAbstract, looksLikePdf, viewerPdfUrl } from "./pdf_url.js";
+import { bilibiliVideo, subtitleProblem } from "./bilibili.js";
+import { clock, paragraphsFromCues, timeAt } from "./subtitles.js";
 
 const $ = (id) => document.getElementById(id);
 const extensionName = ext.i18n.getMessage("extensionName");
@@ -39,7 +41,7 @@ const EN_STOP = new Set("the of and to in is that for it with as was on are be t
     ? `当前模型:${MODEL.name}(3 层 RBT3,中英文)。它的训练数据是知乎、中英文论文、OpenReview 等;抽查中它把一些确定由人写的中文散文和报道也大面积标成了 AI,误报明显,请谨慎看待结果。`
     : `当前模型:${MODEL.name}。它只在知乎回答和按句子拼接的人机混写样本上训练和评测,对公众号、新闻、论文等其他文体的准确率没有验证。`);
   set("foot-net", (REMOTE ? `检测模型不随扩展打包:首次使用时从 Hugging Face 或魔搭下载(约 ${MODEL.downloadMb} MB),校验后保存在浏览器里。` : "")
-    + "扩展每天最多从项目网站下载一次公开的核验名单,请求里不包含你正在看的网页。检测 PDF 时会向 PDF 所在的网站再请求一次这个文件。除此之外,扩展不发其他网络请求。");
+    + "扩展每天最多从项目网站下载一次公开的核验名单,请求里不包含你正在看的网页。检测 PDF 时会向 PDF 所在的网站再请求一次这个文件。检测 B站视频时,由视频页面向 B站请求这个视频的字幕(带着你在 B站的登录)。除此之外,扩展不发其他网络请求。");
   const foot = document.getElementById("foot-allow");
   if (foot) {
     const a = document.createElement("a"); a.href = new URL("allowlist/", SITE).href; a.target = "_blank"; a.rel = "noopener"; a.textContent = "核验名单";
@@ -174,7 +176,7 @@ function fmtP(p) {
 
 async function highlightChunk(j, i) {
   const r = j.results[i];
-  if (!j.locatable || !r) return;
+  if (!j.locatable || j.video || !r) return;
   const text = j.chunks[i];
   const items = flaggedSentences(r).map((x) => ({ ...pageItem(text, x), level: sentLevel(x.mean) }));
   if (!items.length) return;
@@ -189,7 +191,7 @@ function renderHlNote() {
   const done = job.hl.filter(Boolean);
   // A PDF is drawn by the browser's viewer, not as page text: there is nothing to mark. Say so by the switch.
   if (/^pdf/.test(job.source)) { els.sumHl.hidden = false; els.sumHl.textContent = "PDF 里不能高亮,被标记的句子列在下面。"; return; }
-  if (!job.locatable || !els.hl.checked || !done.length) { els.sumHl.hidden = true; return; }
+  if (!job.locatable || job.video || !els.hl.checked || !done.length) { els.sumHl.hidden = true; return; }
   const ok = done.reduce((a, n) => a + n.found, 0), missed = done.reduce((a, n) => a + n.missed, 0), failed = done.reduce((a, n) => a + (n.failed ?? 0), 0);
   els.sumHl.hidden = false;
   els.sumHl.textContent = failed
@@ -235,13 +237,13 @@ const FOLD_AT = 5, FOLD_KEEP = 3; // a chunk with more flagged sentences than FO
 function renderChunk(i, r) {
   const li = els.list.children[i];
   if (!li) return;
-  const st = chunkStats(r), text = job.chunks[i];
+  const st = chunkStats(r), text = job.chunks[i], unit = job.video?.unit ?? "句";
   li.className = `chunk ${st.level}`;
-  li.querySelector(".tag").textContent = st.flagged ? `${st.flagged}/${st.sents} 句有 AI 信号` : LABEL.below;
+  li.querySelector(".tag").textContent = st.flagged ? `${st.flagged}/${st.sents} ${unit}有 AI 信号` : LABEL.below;
   if (job.locatable) {
     li.tabIndex = 0; li.setAttribute("role", "button");
-    li.setAttribute("aria-label", `第 ${i + 1} 块,${st.sents} 句中 ${st.flagged} 句有 AI 信号,在页面中定位这段文字`);
-    li.title = "点击在页面中定位";
+    li.setAttribute("aria-label", `第 ${i + 1} 块,${st.sents} ${unit}中 ${st.flagged} ${unit}有 AI 信号,` + (job.video ? "在视频里跳到这里" : "在页面中定位这段文字"));
+    li.title = job.video ? "点击让视频跳到这里" : "点击在页面中定位";
   } else li.style.cursor = "default";
   if (st.flagged) {
     // Replace the preview with the flagged sentences themselves.
@@ -250,15 +252,17 @@ function renderChunk(i, r) {
       const lv = sentLevel(x.mean);
       const p = document.createElement("p"); p.className = `sent ${lv}`; p.dataset.s = String(x.s); p.dataset.e = String(x.e);
       const sc = document.createElement("span"); sc.className = "score"; sc.textContent = x.mean.toFixed(2);
-      p.append(sc, text.slice(x.s, x.e).trim());
-      p.title = `${LABEL[lv]}:这句话里各 token 的平均 AI 概率 ${x.mean.toFixed(2)}`;
+      const at = job.video ? timeAt(job.video.paragraphs, job.chunks, i, x.s) : null;
+      if (at != null) { const t = document.createElement("span"); t.className = "time"; t.textContent = clock(at); p.append(sc, t, text.slice(x.s, x.e).trim()); }
+      else p.append(sc, text.slice(x.s, x.e).trim());
+      p.title = job.video ? `${LABEL[lv]}:这段字幕里各 token 的平均 AI 概率 ${x.mean.toFixed(2)}。点击让视频跳到这里` : `${LABEL[lv]}:这句话里各 token 的平均 AI 概率 ${x.mean.toFixed(2)}`;
       box.append(p);
     }
     // A long list is folded to its first sentences; the rest opens in place.
     if (box.children.length > FOLD_AT) {
       box.classList.add("folded");
       const more = document.createElement("button"); more.type = "button"; more.className = "link more-sents";
-      const label = () => { more.textContent = box.classList.contains("folded") ? `展开其余 ${box.querySelectorAll(".sent").length - FOLD_KEEP} 句` : "收起"; };
+      const label = () => { more.textContent = box.classList.contains("folded") ? `展开其余 ${box.querySelectorAll(".sent").length - FOLD_KEEP} ${unit}` : "收起"; };
       more.addEventListener("click", (e) => { e.stopPropagation(); box.classList.toggle("folded"); label(); });
       more.addEventListener("keydown", (e) => e.stopPropagation());
       label(); box.append(more);
@@ -297,9 +301,10 @@ function renderSummary(final) {
   const partial = done.length < job.chunks.length;
   const prog = !partial ? "" : final ? `(只检测了 ${done.length}/${job.chunks.length} 块,其余未检测)` : `(已完成 ${done.length}/${job.chunks.length} 块)`;
   const pct = Math.round((100 * flaggedChars) / chars);
+  const [n, u] = job.video?.unit === "段" ? ["段", "段"] : ["个句子", "句"];
   els.sumLine.textContent = tot.flagged
-    ? `${tot.sents} 个句子中 ${tot.flagged} 句出现 AI 信号(其中强信号 ${tot.strong} 句),约占已检测文字的 ${pct}%。${prog}`
-    : `${tot.sents} 个句子都没有出现 AI 信号。${prog}`;
+    ? `${tot.sents} ${n}中 ${tot.flagged} ${u}出现 AI 信号(其中强信号 ${tot.strong} ${u}),约占已检测文字的 ${pct}%。${prog}`
+    : `${tot.sents} ${n}都没有出现 AI 信号。${prog}`;
   const secs = (job.ms / 1000).toFixed(1);
   els.sumMeta.textContent = `${job.sourceLabel} · 共 ${tot.chars} 字 · 推理用时 ${secs} 秒 · 句子阈值 ${tokThr.toFixed(3)}`
     + (truncated ? ` · ${truncated} 块过长,末尾未检测` : "")
@@ -314,7 +319,7 @@ function renderSummary(final) {
   els.summary.classList.toggle("cached", !!job.restored);
   const notes = [];
   if (BILINGUAL) notes.push("当前模型在人写的中文散文和报道上误报明显,结果请谨慎看待。");
-  else if (job.source !== "zhihu") notes.push("模型只在知乎回答上训练和评测,这类文本上的准确率没有验证。");
+  else if (job.source !== "zhihu" && !job.video) notes.push("模型只在知乎回答上训练和评测,这类文本上的准确率没有验证。");
   if (job.otherLatin) notes.push("这段文字看起来不是中文或英文,模型没有在其他语言上训练,结果不可靠。");
   if (job.lowHan) notes.push(BILINGUAL ? "这段文字里中文比例偏低。英文检测暂时关闭,其中英文句子的结果不可靠。" : "这段文字里中文比例偏低,模型只适用于中文。");
   notes.push(...(job.notes ?? []));
@@ -395,7 +400,7 @@ function finish(text, isError = false) {
 }
 
 const SOURCE_LABEL = { thread: "讨论页里的各条发言", selection: "页面选中的文字", weixin: "公众号正文", zhihu: "知乎回答正文", readability: "自动识别的正文", page: "页面全部文字", paste: "粘贴的文本",
-  paper: "论文正文", pdf: "PDF 正文", "pdf-embed": "网页里嵌入的 PDF", "pdf-file": "本地 PDF 文件" };
+  paper: "论文正文", pdf: "PDF 正文", "pdf-embed": "网页里嵌入的 PDF", "pdf-file": "本地 PDF 文件", subtitles: "B站视频字幕" };
 
 // A discussion page comes as sections, one per post. Each is chunked on its own so that no chunk mixes two
 // people's writing; posts under the minimum length are left out, as a whole page would be.
@@ -411,7 +416,7 @@ function chunkSections(sections, target) {
   return { chunks, groups, skipped };
 }
 
-async function analyse({ paragraphs, sections = null, title, source, tabId, key, auto, url = null, allow: hit = null, locatable = tabId != null, notes = [] }, run) {
+async function analyse({ paragraphs, sections = null, title, source, tabId, key, auto, url = null, allow: hit = null, locatable = tabId != null, notes = [], video = null }, run) {
   if (hit) showAllow(hit, { tabId }); // a reviewed author or site, but this page is newer or undated: say so, then score it
   const chars = countTextChars(paragraphs.join("\n"));
   if (chars < MIN_TEXT_CHARS) {
@@ -433,7 +438,7 @@ async function analyse({ paragraphs, sections = null, title, source, tabId, key,
   const han = (joined.match(/\p{Script=Han}/gu) ?? []).length;
   const letters = (joined.match(/[\p{L}\p{N}]/gu) ?? []).length || 1;
   const latin = BILINGUAL ? (joined.match(/\p{Script=Latin}/gu) ?? []).length : 0;
-  lastInput = { title, source, paragraphs, notes, locatable };
+  lastInput = { title, source, paragraphs, notes, locatable, video };
   if (SCORES_EN ? (han + latin) / letters < 0.5 : BILINGUAL ? hanShare(joined) < MIN_HAN : han / letters < 0.1) {
     finish(SCORES_EN ? "这段文字基本不是中文或英文,已取消检测。" : BILINGUAL ? ENGLISH_OFF_TEXT : "这段文字基本不是中文。模型只适用于中文文本,已取消检测。", !auto); return;
   }
@@ -446,7 +451,7 @@ async function analyse({ paragraphs, sections = null, title, source, tabId, key,
   if (REMOTE && !modelReady) { finish(modelBusy ? "模型还在下载,完成后再点一次「检测」。" : "请先下载检测模型(见上方)。", !auto); return; }
   job = { id: ++jobSeq, chunks, results: new Array(chunks.length), hl: new Array(chunks.length), ms: 0, title, source, url: source === "selection" ? null : url,
     sourceLabel: SOURCE_LABEL[source] ?? source, locatable, tabId, key: source === "selection" ? null : key, lowHan: !SCORES_EN && (BILINGUAL ? hanShare(joined) : han / letters) < 0.5, otherLatin, notes,
-    groups: grouped?.groups ?? null, skippedPosts: grouped?.skipped ?? 0 };
+    groups: grouped?.groups ?? null, skippedPosts: grouped?.skipped ?? 0, video };
   document.body.dataset.state = "running";
   els.summary.hidden = true; els.sumHl.hidden = true;
   renderPending(chunks);
@@ -521,6 +526,8 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
         + "要查看某一条的逐句结果，点它的检测标记可以在页面里高亮，也可以选中正文再点检测。");
       return;
     }
+    // A video page is read from its subtitles, not its text; a selection on it is still scored as selected.
+    if (result?.source !== "selection" && bilibiliVideo(tab.url)) { await analyseVideo({ tabId, tab, key, auto, force }, run); return; }
     // A selection is scored as asked: on a page with several answers the URL may name a different one.
     const hit = force || result?.source === "selection" ? null : allow.match({ url: result?.url ?? tab.url, author: result?.author, published: result?.published });
     if (hit?.mode === "verified") {
@@ -554,6 +561,65 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
   } catch (e) {
     if (run === runSeq) finish(e?.shown || e?.code === "password" || e?.code === "invalid" ? e.message : pageErrorText(String(e?.message ?? e)), !auto);
   }
+}
+
+// ---- Bilibili video ----------------------------------------------------------
+// A video is scored from its subtitles. Cues are put together into paragraphs as subtitles.js explains; each paragraph
+// keeps the times of its cues, so a flagged passage can take the video to where it is said.
+const VIDEO_MAX_CHARS = 20000; // about an hour and a half of speech
+
+// Run something in the video page's own JavaScript world, where bilibili_main.js put its helper.
+async function inVideoPage(tabId, func, args = []) {
+  const [{ result }] = await ext.scripting.executeScript({ target: { tabId }, world: "MAIN", func, args });
+  return result;
+}
+
+async function analyseVideo({ tabId, tab, key, auto, force }, run) {
+  setStatus("读取视频字幕…");
+  await ext.scripting.executeScript({ target: { tabId }, world: "MAIN", files: ["bilibili_main.js"] });
+  const r = await inVideoPage(tabId, () => globalThis.__zhBili?.read());
+  if (run !== runSeq) return;
+  if (!r) throw Object.assign(new Error("读取 B站字幕失败:页面脚本没有运行。请刷新视频页面后再试。"), { shown: true });
+  const problem = subtitleProblem(r);
+  if (problem) { setBadge(tabId, ""); finish(problem, !["none", "translated"].includes(r.status) && !auto); return; }
+  const url = `https://www.bilibili.com/video/${r.bvid}/` + (r.part ? `?p=${r.part.p}` : "");
+  const hit = force ? null : allow.match({ url });
+  if (hit?.mode === "verified") { showAllow(hit, { tabId, anyway: true }); setBadge(tabId, "✓", "#2f6f3e"); finish("这个视频在核验名单里,没有运行检测。"); return; }
+  let paragraphs = paragraphsFromCues(r.cues);
+  const total = paragraphs.reduce((a, p) => a + p.text.length, 0);
+  const notes = [];
+  if (total > VIDEO_MAX_CHARS) {
+    let n = 0, i = 0;
+    while (i < paragraphs.length && n + paragraphs[i].text.length <= VIDEO_MAX_CHARS) n += paragraphs[i++].text.length;
+    paragraphs = paragraphs.slice(0, Math.max(1, i));
+    const last = r.cues.findLast((c) => c.start <= (paragraphs.at(-1).marks.at(-1)[1])) ?? r.cues.at(-1);
+    notes.push(`字幕很长,只检测了前 ${clock(last.end || last.start)}(约 ${Math.round(n / 1000)} 千字)。`);
+  }
+  notes.push(r.ai
+    ? "检测的是 B站根据语音自动生成的字幕(AI 字幕),识别错字会影响结果。"
+    : "检测的是 UP 主上传的字幕。");
+  if (!r.ai && r.spoken === "other") notes.push("B站识别出视频里说的不是中文:这条中文字幕是翻译,结果反映的是译文,不是说话的人自己的文字。");
+  else if (!r.ai && r.spoken !== "zh") notes.push("如果视频里说的不是中文,这条字幕可能是翻译,结果反映的是译文。");
+  // Speech recognition writes no punctuation: a "sentence" is then a whole paragraph, and results are counted as such.
+  const text = paragraphs.map((p) => p.text).join(""), punctuated = (text.match(/[。！？!?]/g) ?? []).length >= text.length / 100;
+  if (!punctuated) notes.push("字幕没有标点,结果按段给出。");
+  notes.push("只检测字幕文字:照着 AI 写的稿子念的视频更可能有 AI 信号,即兴说话一般不会。");
+  const title = r.title + (r.part ? ` · P${r.part.p} ${r.part.title}` : "");
+  await analyse({ paragraphs: paragraphs.map((p) => p.text), title, source: "subtitles", tabId, key, auto, url, allow: hit, locatable: true, notes, video: { paragraphs, unit: punctuated ? "句" : "段", want: { bvid: r.bvid, aid: r.aid, p: r.part?.p ?? 1 } } }, run);
+}
+
+// Take the video to the start of a scored passage: a flagged sentence, or the chunk when none is given.
+async function seekVideo(index, sentence) {
+  const ms = timeAt(job.video.paragraphs, job.chunks, index, sentence?.s ?? 0);
+  if (ms == null) return;
+  const seconds = Math.max(0, ms / 1000 - 1); // a second early, so the passage is heard from its start
+  try {
+    // The tab may have moved on to another video since the run: the helper then says "moved".
+    const ok = await inVideoPage(job.tabId, (s, want) => globalThis.__zhBili?.seek(s, want) ?? false, [seconds, job.video.want]);
+    if (ok === "moved") setStatus("这个标签页已经换成了别的视频,无法跳转。", true);
+    else if (!ok) setStatus("没有找到视频播放器,无法跳转。", true);
+    else setStatus(`视频已跳到 ${clock(ms)}。`);
+  } catch { setStatus("无法跳转:视频页面已关闭或变化,或需要重新点击扩展图标授权。", true); }
 }
 
 // ---- PDF ---------------------------------------------------------------------
@@ -720,6 +786,7 @@ async function setFollow(on, { ask }) {
 
 async function locate(index, sentence) {
   if (!job?.locatable || !job.results[index]) return;
+  if (job.video) { seekVideo(index, sentence); return; }
   const text = job.chunks[index];
   try {
     const ok = sentence
