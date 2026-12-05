@@ -5,6 +5,11 @@
 </div>
 
 <p align="center">
+  <strong>Core Contributors</strong><br>
+  <a href="https://github.com/LC1332">@LC1332</a> · <a href="https://github.com/saltyfishtree">@saltyfishtree</a> · <a href="https://github.com/Sibozhu">@Sibozhu</a> · <a href="https://github.com/SirlyDreamer">@SirlyDreamer</a>
+</p>
+
+<p align="center">
   <a href="https://sibozhu.github.io/ZhiHuman/">Website</a> ·
   <a href="https://github.com/Sibozhu/ZhiHuman/releases">Release notes</a> ·
   <a href="README.md">简体中文</a>
