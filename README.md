@@ -5,7 +5,7 @@
 </div>
 
 <p align="center">
-  <strong>核心贡献者</strong><br>
+  <strong>核心贡献者</strong>（按 GitHub 用户名的字母顺序排列）<br>
   <a href="https://github.com/LC1332">@LC1332</a> · <a href="https://github.com/saltyfishtree">@saltyfishtree</a> · <a href="https://github.com/Sibozhu">@Sibozhu</a> · <a href="https://github.com/SirlyDreamer">@SirlyDreamer</a>
 </p>
 
