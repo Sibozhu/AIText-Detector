@@ -67,7 +67,7 @@ let runSeq = 0;      // bumped whenever a run is started or abandoned; stale asy
 let scoring = false; // true while the worker is working through the current job
 const HIGHLIGHT_SETTING = "page-highlights";
 function highlightsOn() {
-  try { return localStorage.getItem(HIGHLIGHT_SETTING) !== "0"; } catch { return els.hl.checked; }
+  try { return localStorage.getItem(HIGHLIGHT_SETTING) === "1"; } catch { return els.hl.checked; }
 }
 els.hl.checked = highlightsOn();
 const finished = new Map(); // "tabId|url" -> finished job, so switching back to a page does not re-run inference
@@ -523,7 +523,7 @@ async function analysePage(tabId, { auto = false, force = false } = {}) {
         ? `这是知乎问题页，已加载 ${result.list} 条回答。检测标签在各回答的作者信息下方靠右显示。`
         : `这是知乎列表页,有 ${result.list} 篇:每篇的结果显示在标题右侧的标记上,不在这里汇总。`;
       finish(scope + (feedOn ? (s ? "" : "如果页面没有显示检测标记，请刷新知乎页面。") : "「知乎卡片自动检测」当前已关闭。")
-        + "要查看某一条的逐句结果，点它的检测标记可以在页面里高亮，也可以选中正文再点检测。");
+        + "开启「在网页中高亮」后，点检测标记即可高亮这一条。也可以选中正文再点检测。");
       return;
     }
     // A video page is read from its subtitles, not its text; a selection on it is still scored as selected.

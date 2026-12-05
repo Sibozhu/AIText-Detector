@@ -42,7 +42,7 @@ Every channel runs the model in the browser. The first model download is about 6
 
 1. In Chrome 121 or newer, open the [Chrome Web Store listing](https://chromewebstore.google.com/detail/lpipdnncdhocbkjcdcmdbfnfmcbogdio), select **Add to Chrome**, and confirm.
 2. A welcome page opens after installation: select **打开侧边栏并下载** (Open the side panel and download). You can also open **ZhiHuman** from the Chrome toolbar's extensions menu and select **下载模型** (Download model) in the side panel.
-3. Check a page, a selection, or pasted text. On Zhihu, badges appear beside answers without the side panel open. Expanding a scored answer (阅读全文) highlights its flagged sentences; on an answer that is already expanded, click its badge. To score Zhihu only while the side panel is open, turn off **侧边栏关闭时也检测** (Also check with the side panel closed).
+3. Check a page, a selection, or pasted text. On Zhihu, badges appear beside answers without the side panel open. To highlight flagged sentences, turn on **在网页中高亮** (Highlight on the page) in the side panel. Then expand a scored answer (阅读全文) or click its badge. To score Zhihu only while the side panel is open, turn off **侧边栏关闭时也检测** (Also check with the side panel closed).
 
 Chrome automatically updates the store version. [Full Chrome guide (Chinese)](https://sibozhu.github.io/ZhiHuman/install/chrome/) · [Manual ZIP installation (Chinese)](https://sibozhu.github.io/ZhiHuman/install/chrome/#manual-install)
 
